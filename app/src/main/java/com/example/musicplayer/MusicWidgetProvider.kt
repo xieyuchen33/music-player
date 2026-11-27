@@ -16,21 +16,21 @@ class MusicWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    // 点击时，直接发送 Intent 给 PlaybackService
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == "ACTION_TOGGLE_PLAY") {
-            // 直接把指令丢给服务，让服务去处理！
+        // 将收到的所有指令统统丢给后台服务处理
+        if (intent.action == "ACTION_TOGGLE_PLAY" ||
+            intent.action == "ACTION_PREV" ||
+            intent.action == "ACTION_NEXT") {
+
             val serviceIntent = Intent(context, PlaybackService::class.java).apply {
-                action = "ACTION_TOGGLE_FROM_WIDGET"
+                action = intent.action // 把动作原封不动传过去
             }
-            // 使用 startService 唤醒服务并发送指令
             context.startService(serviceIntent)
         }
     }
 
     companion object {
-        // 动态更新小组件UI的方法（保持原样）
         fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, isPlaying: Boolean) {
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
@@ -42,16 +42,22 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.btnWidgetPlayPause, "▶")
             }
 
-            val intent = Intent(context, MusicWidgetProvider::class.java).apply {
-                action = "ACTION_TOGGLE_PLAY"
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.btnWidgetPlayPause, pendingIntent)
-            views.setOnClickPendingIntent(R.id.tvWidgetSong, pendingIntent)
+            // 绑定三个按钮的点击事件
+            views.setOnClickPendingIntent(R.id.btnWidgetPlayPause, getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1))
+            views.setOnClickPendingIntent(R.id.btnWidgetPrev, getPendingIntent(context, "ACTION_PREV", 2))
+            views.setOnClickPendingIntent(R.id.btnWidgetNext, getPendingIntent(context, "ACTION_NEXT", 3))
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+
+        // 辅助方法：快速生成 PendingIntent
+        private fun getPendingIntent(context: Context, actionStr: String, requestCode: Int): PendingIntent {
+            val intent = Intent(context, MusicWidgetProvider::class.java).apply {
+                action = actionStr
+            }
+            return PendingIntent.getBroadcast(
+                context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
     }
 }

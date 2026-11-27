@@ -33,6 +33,19 @@
         app:layout_constraintTop_toTopOf="@+id/tvTitle"
         app:tint="#333333" />
 
+    <!-- 刷新按钮 -->
+    <ImageButton
+        android:id="@+id/btnRefresh"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="8dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@android:drawable/ic_popup_sync"
+        app:layout_constraintBottom_toBottomOf="@+id/tvTitle"
+        app:layout_constraintEnd_toStartOf="@+id/btnOpenTimer"
+        app:layout_constraintTop_toTopOf="@+id/tvTitle"
+        app:tint="#333333" />
+
     <!-- 2. 歌曲列表 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView"
@@ -68,6 +81,7 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- 5. 底部控制条 -->
+    <!-- 底部简易播放控制条 (MiniPlayer) -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
@@ -75,21 +89,42 @@
         android:background="#FFFFFF"
         android:gravity="center_vertical"
         android:padding="16dp"
-        app:layout_constraintBottom_toBottomOf="parent"> <!-- 底部变白 -->
+        app:layout_constraintBottom_toBottomOf="parent">
 
         <TextView
+            android:id="@+id/tvBottomTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="未在播放"
             android:textColor="#333333"
-            android:textSize="14sp" /> <!-- 文字变深灰 -->
+            android:textSize="14sp" />
 
+        <!-- 🚀 新增：上一首 -->
         <ImageView
+            android:id="@+id/btnBottomPrev"
             android:layout_width="32dp"
             android:layout_height="32dp"
+            android:layout_marginEnd="8dp"
+            android:src="@android:drawable/ic_media_previous"
+            app:tint="#333333" />
+
+        <!-- 播放/暂停 -->
+        <ImageView
+            android:id="@+id/btnBottomPlayPause"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="8dp"
             android:src="@android:drawable/ic_media_play"
-            app:tint="#333333" /> <!-- 播放图标变深灰 -->
+            app:tint="#333333" />
+
+        <!-- 🚀 新增：下一首 -->
+        <ImageView
+            android:id="@+id/btnBottomNext"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:src="@android:drawable/ic_media_next"
+            app:tint="#333333" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

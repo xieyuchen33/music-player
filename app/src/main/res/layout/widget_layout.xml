@@ -14,17 +14,34 @@
         android:layout_weight="1"
         android:text="点击控制音乐"
         android:textColor="#FFFFFF"
-        android:textSize="16sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
-    <!-- 把 ImageButton 换成最简单的 TextView 模拟按钮，去掉所有花哨的 tint 属性 -->
+    <TextView
+        android:id="@+id/btnWidgetPrev"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:gravity="center"
+        android:text="⏮"
+        android:textColor="#FFFFFF"
+        android:textSize="20sp" />
+
     <TextView
         android:id="@+id/btnWidgetPlayPause"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:gravity="center"
         android:text="▶"
         android:textColor="#FFFFFF"
         android:textSize="24sp" />
+
+    <TextView
+        android:id="@+id/btnWidgetNext"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:gravity="center"
+        android:text="⏭"
+        android:textColor="#FFFFFF"
+        android:textSize="20sp" />
 
 </LinearLayout>
