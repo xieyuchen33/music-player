@@ -13,20 +13,23 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        // 1. 创建真正的播放器
         val player = ExoPlayer.Builder(this).build()
-        player.repeatMode = Player.REPEAT_MODE_ALL // 循环模式
+        player.repeatMode = Player.REPEAT_MODE_ALL
 
-        // 监听播放状态的变化
+        // 🚀 核心改动：监听器加上 onMediaItemTransition
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 super.onIsPlayingChanged(isPlaying)
-                // 只要播放状态变了，立刻去刷新桌面小组件
                 updateWidgetUI(isPlaying)
+            }
+
+            // 当切歌时，也要刷新小组件的文字
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                super.onMediaItemTransition(mediaItem, reason)
+                updateWidgetUI(player.isPlaying)
             }
         })
 
-        // 2. 把播放器绑定到 MediaSession 上
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
@@ -34,31 +37,20 @@ class PlaybackService : MediaSessionService() {
         return mediaSession
     }
 
-    // 🚀 核心修改：接收来自桌面小组件和系统的各类指令
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         mediaSession?.let { session ->
             val player = session.player
             when (intent?.action) {
-                // 兼容旧版本的小组件指令
                 "ACTION_TOGGLE_FROM_WIDGET", "ACTION_TOGGLE_PLAY" -> {
-                    if (player.isPlaying) {
-                        player.pause()
-                    } else {
-                        if (player.mediaItemCount > 0) player.play()
-                    }
+                    if (player.isPlaying) player.pause() else if (player.mediaItemCount > 0) player.play()
                 }
-                "ACTION_PREV" -> {
-                    if (player.mediaItemCount > 0) player.seekToPreviousMediaItem()
-                }
-                "ACTION_NEXT" -> {
-                    if (player.mediaItemCount > 0) player.seekToNextMediaItem()
-                }
+                "ACTION_PREV" -> if (player.mediaItemCount > 0) player.seekToPreviousMediaItem()
+                "ACTION_NEXT" -> if (player.mediaItemCount > 0) player.seekToNextMediaItem()
             }
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
-    // 当用户从后台任务列表划掉 App 时触发
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         mediaSession?.player?.stop()
@@ -66,13 +58,16 @@ class PlaybackService : MediaSessionService() {
         stopSelf()
     }
 
-    // 统一刷新桌面小组件 UI 的方法
+    // 🚀 核心改动：获取当前歌名，并传给小组件
     private fun updateWidgetUI(isPlaying: Boolean) {
+        val currentTitle = mediaSession?.player?.currentMediaItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
+
         val appWidgetManager = AppWidgetManager.getInstance(this)
         val thisWidget = ComponentName(this, MusicWidgetProvider::class.java)
         val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
         for (appWidgetId in allWidgetIds) {
-            MusicWidgetProvider.updateAppWidget(this, appWidgetManager, appWidgetId, isPlaying)
+            // 把 isPlaying 和 currentTitle 一起传过去
+            MusicWidgetProvider.updateAppWidget(this, appWidgetManager, appWidgetId, isPlaying, currentTitle)
         }
     }
 

@@ -8,6 +8,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -32,7 +33,6 @@ class PlayerDetailActivity : AppCompatActivity() {
         val tvTitle = findViewById<TextView>(R.id.tvDetailTitle)
         val tvArtist = findViewById<TextView>(R.id.tvDetailArtist)
 
-        // 🚀 绑定三个控制按钮
         btnPlayPause = findViewById(R.id.btnPlayPause)
         btnPrevious = findViewById(R.id.btnPrevious)
         btnNext = findViewById(R.id.btnNext)
@@ -58,15 +58,24 @@ class PlayerDetailActivity : AppCompatActivity() {
             controllerFuture?.addListener({
                 mediaController = controllerFuture?.get()
 
-                // 3. 将整个列表转换为 MediaItem 列表
-                val mediaItems = songList.map { MediaItem.fromUri(it.path) }
+                // 🚀 核心改动：把歌名和歌手塞进 MediaItem 的 Metadata 里
+                val mediaItems = songList.map { song ->
+                    MediaItem.Builder()
+                        .setUri(song.path)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(song.title)   // 塞入歌名
+                                .setArtist(song.artist) // 塞入歌手
+                                .build()
+                        ).build()
+                }
 
-                // 4. 一次性把列表传给后台，并告诉它从哪一首开始播 (currentIndex)
+                // 3. 一次性把列表传给后台，并告诉它从哪一首开始播 (currentIndex)
                 mediaController?.setMediaItems(mediaItems, currentIndex, 0)
                 mediaController?.prepare()
                 mediaController?.play()
 
-                // 5. 监听播放状态，更新按钮图标
+                // 4. 监听播放状态，更新按钮图标
                 mediaController?.addListener(object : androidx.media3.common.Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying) {
@@ -76,7 +85,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 🚀 监听歌曲切换，同步更新页面上的歌名和歌手
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val newIndex = mediaController?.currentMediaItemIndex ?: 0
                         if (newIndex in songList.indices) {
@@ -87,7 +95,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 })
 
-                // 6. 按钮点击控制
+                // 5. 按钮点击控制
                 btnPlayPause.setOnClickListener {
                     if (mediaController?.isPlaying == true) {
                         mediaController?.pause()
@@ -96,7 +104,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 }
 
-                // 🚀 新增：上一首点击逻辑
                 btnPrevious.setOnClickListener {
                     if (mediaController?.hasPreviousMediaItem() == true) {
                         mediaController?.seekToPreviousMediaItem()
@@ -105,7 +112,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 }
 
-                // 🚀 新增：下一首点击逻辑
                 btnNext.setOnClickListener {
                     if (mediaController?.hasNextMediaItem() == true) {
                         mediaController?.seekToNextMediaItem()
@@ -119,17 +125,15 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
     }
 
-    // 7. 页面退出时，保存进度并断开连接
+    // 页面退出时，保存进度并断开连接
     override fun onStop() {
         super.onStop()
 
-        // 退出页面时，把当前正在播放的歌曲和进度存起来
         mediaController?.let { controller ->
             val currentSongPath = controller.currentMediaItem?.localConfiguration?.uri?.path
             val currentPosition = controller.currentPosition
 
             if (currentSongPath != null) {
-                // 启动协程，在后台保存，不卡顿 UI
                 CoroutineScope(Dispatchers.IO).launch {
                     val prefsManager = PrefsManager(this@PlayerDetailActivity)
                     prefsManager.saveProgress(currentSongPath, currentPosition)
@@ -137,7 +141,6 @@ class PlayerDetailActivity : AppCompatActivity() {
             }
         }
 
-        // 断开连接
         controllerFuture?.let { MediaController.releaseFuture(it) }
         mediaController = null
     }
