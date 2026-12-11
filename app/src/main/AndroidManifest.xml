@@ -2,15 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 兼容旧版本安卓的读取权限 -->
+    <!-- 新增这一行 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 下面是你原来的权限，不动 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <!-- 兼容 Android 13 及以上版本的新音频权限 -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <!-- 前台服务权限 (Android 9+) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- 媒体播放类型的前台服务权限 (Android 14+ 必须) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- 通知栏权限 (Android 13+ 必须，不然通知出不来) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -23,7 +22,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Musicplayer">
 
-        <!-- 注册 Media3 播放服务 -->
+        <!-- 你原来所有内容不变 -->
         <service
             android:name=".PlaybackService"
             android:foregroundServiceType="mediaPlayback"
@@ -38,7 +37,6 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 启动页 -->
         <activity
             android:name=".SongListActivity"
             android:exported="true"
@@ -61,7 +59,7 @@
             android:name=".SleepTimerActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <!-- 注册桌面小组件 -->
+
         <receiver
             android:name=".MusicWidgetProvider"
             android:exported="true">
