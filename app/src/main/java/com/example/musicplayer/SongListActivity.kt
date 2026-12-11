@@ -43,9 +43,7 @@ class SongListActivity : AppCompatActivity() {
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
 
-    // 🚀 引入 ViewModel
     private val viewModel: SongListViewModel by viewModels()
-
     private var songList = mutableListOf<Song>()
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -70,7 +68,6 @@ class SongListActivity : AppCompatActivity() {
         initViews()
         setupListeners()
         observeViewModel()
-
         checkPermissionAndLoad()
     }
 
@@ -120,7 +117,7 @@ class SongListActivity : AppCompatActivity() {
                 val currentList = mutableListOf<Song>()
                 for (i in 0 until controller.mediaItemCount) {
                     val item = controller.getMediaItemAt(i)
-                    val matchedSong = songList.find { it.path == item.localConfiguration?.uri?.path }
+                    val matchedSong = songList.find { it.path == item.localConfiguration?.uri?.toString() }
                     if (matchedSong != null) currentList.add(matchedSong)
                 }
                 intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
@@ -139,7 +136,6 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    // 🚀 核心：监听 ViewModel 的状态变化，更新 UI
     private fun observeViewModel() {
         viewModel.uiState.observe(this) { state ->
             when (state) {
@@ -199,7 +195,6 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    // MediaController 生命周期管理
     override fun onStart() { super.onStart(); initMediaController() }
     override fun onStop() { super.onStop(); controllerFuture?.let { MediaController.releaseFuture(it) }; mediaController = null }
 
@@ -217,6 +212,7 @@ class SongListActivity : AppCompatActivity() {
         }, MoreExecutors.directExecutor())
     }
 
+    // 🚀 核心修复：直接读取播放器里的 Metadata，不再依赖 songList 匹配
     private fun updateBottomBarUI() {
         val controller = mediaController
         if (controller == null || controller.mediaItemCount == 0) {
@@ -224,10 +220,13 @@ class SongListActivity : AppCompatActivity() {
             btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
             return
         }
+
         val currentItem = controller.currentMediaItem
-        val currentPath = currentItem?.localConfiguration?.uri?.path
-        val currentSong = songList.find { it.path == currentPath }
-        tvBottomTitle.text = if (currentSong != null) "${currentSong.title} - ${currentSong.artist}" else "未知歌曲"
+        // 🚀 直接从 Metadata 中读
+        val title = currentItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
+        val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
+
+        tvBottomTitle.text = "$title - $artist"
         btnBottomPlayPause.setImageResource(if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
     }
 }
