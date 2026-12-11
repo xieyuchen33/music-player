@@ -79,7 +79,7 @@ class SongListActivity : AppCompatActivity() {
 
         recyclerView.layoutManager = LinearLayoutManager(this)
 
-        // 🚀 绑定搜索按钮事件
+        // 绑定搜索按钮事件
         btnSearch.setOnClickListener {
             val keyword = etSearch.text.toString().trim()
             if (keyword.isNotEmpty()) {
@@ -99,6 +99,11 @@ class SongListActivity : AppCompatActivity() {
 
         findViewById<ImageView>(R.id.btnBottomPrev).setOnClickListener {
             if (mediaController?.hasPreviousMediaItem() == true) mediaController?.seekToPreviousMediaItem()
+        }
+
+        // 🚀 新增：跳转到播放队列页
+        findViewById<ImageView>(R.id.btnOpenQueue).setOnClickListener {
+            startActivity(Intent(this, QueueActivity::class.java))
         }
 
         tvBottomTitle.setOnClickListener {
@@ -129,7 +134,7 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    // 🚀 核心新增：网络搜索音乐方法 (接入 iTunes API)
+    // 网络搜索音乐方法 (接入 iTunes API)
     private fun searchOnlineMusic(keyword: String) {
         progressBar.visibility = View.VISIBLE
         tvEmpty.visibility = View.GONE
@@ -138,7 +143,6 @@ class SongListActivity : AppCompatActivity() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val client = OkHttpClient()
-                // iTunes 搜索 API，entity=song 表示搜索歌曲，limit=15 限制数量
                 val encodedKeyword = java.net.URLEncoder.encode(keyword, "UTF-8")
                 val url = "https://itunes.apple.com/search?term=$encodedKeyword&entity=song&limit=15"
 
@@ -159,7 +163,6 @@ class SongListActivity : AppCompatActivity() {
                             val artist = songObj.getString("artistName")
                             val previewUrl = songObj.getString("previewUrl") // 30秒试听链接
 
-                            // 复用你的 Song 数据类，把网络链接当作 path 传进去
                             onlineSongs.add(Song(0, title, artist, previewUrl, 30000))
                         }
 
@@ -173,7 +176,6 @@ class SongListActivity : AppCompatActivity() {
                                 tvEmpty.visibility = View.VISIBLE
                             } else {
                                 recyclerView.adapter = SongAdapter(songList) { clickedSong ->
-                                    // 点击网络歌曲，跳转到详情页播放
                                     val intent = Intent(this@SongListActivity, PlayerDetailActivity::class.java)
                                     intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
                                     val currentIndex = songList.indexOf(clickedSong)
@@ -201,7 +203,7 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    // 下面是原有的本地扫描逻辑，完全不用动
+    // 本地扫描与生命周期管理
     override fun onStart() { super.onStart(); initMediaController() }
     override fun onStop() { super.onStop(); controllerFuture?.let { MediaController.releaseFuture(it) }; mediaController = null }
 

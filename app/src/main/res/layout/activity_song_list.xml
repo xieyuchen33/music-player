@@ -46,7 +46,7 @@
         app:layout_constraintTop_toTopOf="@+id/tvTitle"
         app:tint="#333333" />
 
-    <!-- 🚀 新增：联网搜索栏 -->
+    <!-- 联网搜索栏 -->
     <LinearLayout
         android:id="@+id/searchLayout"
         android:layout_width="match_parent"
@@ -86,7 +86,6 @@
         android:paddingBottom="80dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toBottomOf="@id/searchLayout" />
-    <!-- 注意这里：顶部约束改成了在 searchLayout 下面 -->
 
     <!-- 3. 加载中状态 -->
     <ProgressBar
@@ -120,7 +119,7 @@
         android:layout_height="64dp"
         android:background="#FFFFFF"
         android:gravity="center_vertical"
-        android:padding="16dp"
+        android:paddingHorizontal="16dp"
         app:layout_constraintBottom_toBottomOf="parent">
 
         <TextView
@@ -132,6 +131,7 @@
             android:textColor="#333333"
             android:textSize="14sp" />
 
+        <!-- 上一首 -->
         <ImageView
             android:id="@+id/btnBottomPrev"
             android:layout_width="32dp"
@@ -140,6 +140,7 @@
             android:src="@android:drawable/ic_media_previous"
             app:tint="#333333" />
 
+        <!-- 播放/暂停 -->
         <ImageView
             android:id="@+id/btnBottomPlayPause"
             android:layout_width="32dp"
@@ -148,11 +149,21 @@
             android:src="@android:drawable/ic_media_play"
             app:tint="#333333" />
 
+        <!-- 下一首 -->
         <ImageView
             android:id="@+id/btnBottomNext"
             android:layout_width="32dp"
             android:layout_height="32dp"
+            android:layout_marginEnd="8dp"
             android:src="@android:drawable/ic_media_next"
+            app:tint="#333333" />
+
+        <!-- 🚀 新增：播放队列按钮 -->
+        <ImageView
+            android:id="@+id/btnOpenQueue"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:src="@android:drawable/ic_menu_sort_by_size"
             app:tint="#333333" />
     </LinearLayout>
 
