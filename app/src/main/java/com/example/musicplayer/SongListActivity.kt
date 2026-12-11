@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -31,9 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
 
 class SongListActivity : AppCompatActivity() {
 
@@ -46,7 +43,10 @@ class SongListActivity : AppCompatActivity() {
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
 
-    private val songList = mutableListOf<Song>()
+    // 🚀 引入 ViewModel
+    private val viewModel: SongListViewModel by viewModels()
+
+    private var songList = mutableListOf<Song>()
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
@@ -54,10 +54,9 @@ class SongListActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            loadMusicData()
+            viewModel.loadLocalMusic()
             loadLastProgress()
         } else {
-            progressBar.visibility = View.GONE
             tvEmpty.text = "您拒绝了权限，无法读取本地音乐。"
             tvEmpty.visibility = View.VISIBLE
             Toast.makeText(this, "权限被拒绝，功能受限", Toast.LENGTH_SHORT).show()
@@ -68,22 +67,31 @@ class SongListActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_song_list)
 
+        initViews()
+        setupListeners()
+        observeViewModel()
+
+        checkPermissionAndLoad()
+    }
+
+    private fun initViews() {
         recyclerView = findViewById(R.id.recyclerView)
         progressBar = findViewById(R.id.progressBar)
         tvEmpty = findViewById(R.id.tvEmpty)
         etSearch = findViewById(R.id.etSearch)
         btnSearch = findViewById(R.id.btnSearch)
-
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
 
         recyclerView.layoutManager = LinearLayoutManager(this)
+    }
 
-        // 绑定搜索按钮事件
+    private fun setupListeners() {
         btnSearch.setOnClickListener {
             val keyword = etSearch.text.toString().trim()
             if (keyword.isNotEmpty()) {
-                searchOnlineMusic(keyword)
+                viewModel.searchOnlineMusic(keyword)
+                Toast.makeText(this, "正在搜索: $keyword", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
             }
@@ -101,7 +109,6 @@ class SongListActivity : AppCompatActivity() {
             if (mediaController?.hasPreviousMediaItem() == true) mediaController?.seekToPreviousMediaItem()
         }
 
-        // 🚀 新增：跳转到播放队列页
         findViewById<ImageView>(R.id.btnOpenQueue).setOnClickListener {
             startActivity(Intent(this, QueueActivity::class.java))
         }
@@ -122,88 +129,77 @@ class SongListActivity : AppCompatActivity() {
             }
         }
 
-        checkPermissionAndLoad()
-
         findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
 
         findViewById<ImageButton>(R.id.btnRefresh).setOnClickListener {
-            loadMusicData()
+            viewModel.loadLocalMusic()
             Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // 网络搜索音乐方法 (接入 iTunes API)
-    private fun searchOnlineMusic(keyword: String) {
-        progressBar.visibility = View.VISIBLE
-        tvEmpty.visibility = View.GONE
-        Toast.makeText(this, "正在全网搜索: $keyword", Toast.LENGTH_SHORT).show()
-
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val client = OkHttpClient()
-                val encodedKeyword = java.net.URLEncoder.encode(keyword, "UTF-8")
-                val url = "https://itunes.apple.com/search?term=$encodedKeyword&entity=song&limit=15"
-
-                val request = Request.Builder().url(url).build()
-                val response = client.newCall(request).execute()
-
-                if (response.isSuccessful) {
-                    val responseData = response.body?.string()
-                    if (responseData != null) {
-                        val jsonObject = JSONObject(responseData)
-                        val resultsArray = jsonObject.getJSONArray("results")
-
-                        val onlineSongs = mutableListOf<Song>()
-
-                        for (i in 0 until resultsArray.length()) {
-                            val songObj = resultsArray.getJSONObject(i)
-                            val title = songObj.getString("trackName")
-                            val artist = songObj.getString("artistName")
-                            val previewUrl = songObj.getString("previewUrl") // 30秒试听链接
-
-                            onlineSongs.add(Song(0, title, artist, previewUrl, 30000))
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            progressBar.visibility = View.GONE
-                            songList.clear()
-                            songList.addAll(onlineSongs)
-
-                            if (songList.isEmpty()) {
-                                tvEmpty.text = "未搜索到相关歌曲"
-                                tvEmpty.visibility = View.VISIBLE
-                            } else {
-                                recyclerView.adapter = SongAdapter(songList) { clickedSong ->
-                                    val intent = Intent(this@SongListActivity, PlayerDetailActivity::class.java)
-                                    intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
-                                    val currentIndex = songList.indexOf(clickedSong)
-                                    intent.putExtra("SONG_INDEX", currentIndex)
-                                    startActivity(intent)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        progressBar.visibility = View.GONE
-                        tvEmpty.text = "网络请求失败"
-                        tvEmpty.visibility = View.VISIBLE
-                    }
+    // 🚀 核心：监听 ViewModel 的状态变化，更新 UI
+    private fun observeViewModel() {
+        viewModel.uiState.observe(this) { state ->
+            when (state) {
+                is SongListViewModel.UiState.Loading -> {
+                    progressBar.visibility = View.VISIBLE
+                    tvEmpty.visibility = View.GONE
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                withContext(Dispatchers.Main) {
+                is SongListViewModel.UiState.Success -> {
                     progressBar.visibility = View.GONE
-                    tvEmpty.text = "网络连接异常"
+                    tvEmpty.visibility = View.GONE
+
+                    songList.clear()
+                    songList.addAll(state.songs)
+
+                    recyclerView.adapter = SongAdapter(songList) { clickedSong ->
+                        val intent = Intent(this, PlayerDetailActivity::class.java)
+                        intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
+                        val currentIndex = songList.indexOf(clickedSong)
+                        intent.putExtra("SONG_INDEX", currentIndex)
+                        startActivity(intent)
+                    }
+                    updateBottomBarUI()
+                }
+                is SongListViewModel.UiState.Error -> {
+                    progressBar.visibility = View.GONE
+                    tvEmpty.text = state.message
                     tvEmpty.visibility = View.VISIBLE
                 }
             }
         }
     }
 
-    // 本地扫描与生命周期管理
+    private fun checkPermissionAndLoad() {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.loadLocalMusic()
+            loadLastProgress()
+        } else {
+            requestPermissionLauncher.launch(permission)
+        }
+    }
+
+    private fun loadLastProgress() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val prefsManager = PrefsManager(this@SongListActivity)
+            val lastPath = prefsManager.getLastSongPath()
+            if (lastPath != null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@SongListActivity, "上次播放记录已加载", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // MediaController 生命周期管理
     override fun onStart() { super.onStart(); initMediaController() }
     override fun onStop() { super.onStop(); controllerFuture?.let { MediaController.releaseFuture(it) }; mediaController = null }
 
@@ -234,73 +230,9 @@ class SongListActivity : AppCompatActivity() {
         tvBottomTitle.text = if (currentSong != null) "${currentSong.title} - ${currentSong.artist}" else "未知歌曲"
         btnBottomPlayPause.setImageResource(if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
     }
-
-    private fun checkPermissionAndLoad() {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
-            loadMusicData()
-            loadLastProgress()
-        } else {
-            requestPermissionLauncher.launch(permission)
-        }
-    }
-
-    private fun loadLastProgress() {
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefsManager = PrefsManager(this@SongListActivity)
-            val lastPath = prefsManager.getLastSongPath()
-            if (lastPath != null) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@SongListActivity, "上次播放记录已加载", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    private fun loadMusicData() {
-        progressBar.visibility = View.VISIBLE
-        tvEmpty.visibility = View.GONE
-        CoroutineScope(Dispatchers.IO).launch {
-            val songs = scanLocalMusic()
-            withContext(Dispatchers.Main) {
-                progressBar.visibility = View.GONE
-                if (songs.isEmpty()) {
-                    tvEmpty.text = "暂未找到本地音乐"
-                    tvEmpty.visibility = View.VISIBLE
-                } else {
-                    songList.clear()
-                    songList.addAll(songs)
-                    recyclerView.adapter = SongAdapter(songList) { clickedSong ->
-                        val intent = Intent(this@SongListActivity, PlayerDetailActivity::class.java)
-                        intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
-                        intent.putExtra("SONG_INDEX", songList.indexOf(clickedSong))
-                        startActivity(intent)
-                    }
-                    updateBottomBarUI()
-                }
-            }
-        }
-    }
-
-    private fun scanLocalMusic(): List<Song> {
-        val songs = mutableListOf<Song>()
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION)
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-        val cursor = contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, null, null)
-        cursor?.use {
-            val idColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val pathColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-            val durationColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            while (it.moveToNext()) {
-                songs.add(Song(it.getLong(idColumn), it.getString(titleColumn) ?: "未知", it.getString(artistColumn) ?: "未知", it.getString(pathColumn) ?: "", it.getLong(durationColumn)))
-            }
-        }
-        return songs
-    }
 }
 
+// 基础 Adapter 保持不变
 class SongAdapter(private val songs: List<Song>, private val onItemClick: (Song) -> Unit) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
     class SongViewHolder(view: View) : RecyclerView.ViewHolder(view) { val title: TextView = view.findViewById(android.R.id.text1) }
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
