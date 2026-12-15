@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -31,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class SongListActivity : AppCompatActivity() {
 
@@ -42,11 +45,21 @@ class SongListActivity : AppCompatActivity() {
 
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
+    private lateinit var pbBottomProgress: ProgressBar
 
     private val viewModel: SongListViewModel by viewModels()
     private var songList = mutableListOf<Song>()
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+
+    private val progressHandler = Handler(Looper.getMainLooper())
+
+    private val updateBottomProgressRunnable = object : Runnable {
+        override fun run() {
+            updateBottomProgress()
+            progressHandler.postDelayed(this, 500)
+        }
+    }
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -79,6 +92,7 @@ class SongListActivity : AppCompatActivity() {
         btnSearch = findViewById(R.id.btnSearch)
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
+        pbBottomProgress = findViewById(R.id.pbBottomProgress)
 
         recyclerView.layoutManager = LinearLayoutManager(this)
     }
@@ -110,7 +124,6 @@ class SongListActivity : AppCompatActivity() {
             startActivity(Intent(this, QueueActivity::class.java))
         }
 
-        // 点击底部栏跳转详情页，兼容本地路径与网络完整 URL
         tvBottomTitle.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             if (controller.mediaItemCount > 0) {
@@ -215,6 +228,7 @@ class SongListActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        progressHandler.removeCallbacks(updateBottomProgressRunnable)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         mediaController = null
     }
@@ -225,12 +239,27 @@ class SongListActivity : AppCompatActivity() {
         controllerFuture?.addListener({
             mediaController = controllerFuture?.get()
             mediaController?.addListener(object : androidx.media3.common.Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) { updateBottomBarUI() }
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { updateBottomBarUI() }
-                override fun onPlaybackStateChanged(playbackState: Int) { updateBottomBarUI() }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    updateBottomBarUI()
+                    if (isPlaying) startProgressUpdates()
+                }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    updateBottomBarUI()
+                    updateBottomProgress()
+                }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    updateBottomBarUI()
+                    updateBottomProgress()
+                }
             })
             updateBottomBarUI()
+            startProgressUpdates()
         }, MoreExecutors.directExecutor())
+    }
+
+    private fun startProgressUpdates() {
+        progressHandler.removeCallbacks(updateBottomProgressRunnable)
+        progressHandler.post(updateBottomProgressRunnable)
     }
 
     private fun updateBottomBarUI() {
@@ -238,6 +267,7 @@ class SongListActivity : AppCompatActivity() {
         if (controller == null || controller.mediaItemCount == 0) {
             tvBottomTitle.text = "未在播放"
             btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            pbBottomProgress.progress = 0
             return
         }
 
@@ -249,6 +279,24 @@ class SongListActivity : AppCompatActivity() {
         btnBottomPlayPause.setImageResource(
             if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
+        updateBottomProgress()
+    }
+
+    private fun updateBottomProgress() {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount == 0) {
+            pbBottomProgress.progress = 0
+            return
+        }
+        val duration = controller.duration
+        val position = controller.currentPosition
+        if (duration > 0) {
+            pbBottomProgress.max = duration.toInt()
+            pbBottomProgress.progress = position.toInt()
+        } else {
+            pbBottomProgress.max = 100
+            pbBottomProgress.progress = 0
+        }
     }
 }
 
@@ -287,6 +335,6 @@ class SongAdapter(
         val totalSeconds = durationMs / 1000
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
-        return String.format("%02d:%02d", minutes, seconds)
+        return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
 }
