@@ -5,43 +5,43 @@
     android:background="#333333"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="16dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
 
     <TextView
         android:id="@+id/tvWidgetSong"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
         android:text="点击控制音乐"
         android:textColor="#FFFFFF"
-        android:textSize="14sp"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
-    <TextView
+    <ImageView
         android:id="@+id/btnWidgetPrev"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:gravity="center"
-        android:text="⏮"
-        android:textColor="#FFFFFF"
-        android:textSize="20sp" />
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginStart="4dp"
+        android:src="@android:drawable/ic_media_previous"
+        android:tint="#FFFFFF" />
 
-    <TextView
+    <ImageView
         android:id="@+id/btnWidgetPlayPause"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:gravity="center"
-        android:text="▶"
-        android:textColor="#FFFFFF"
-        android:textSize="24sp" />
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="4dp"
+        android:src="@android:drawable/ic_media_play"
+        android:tint="#FFFFFF" />
 
-    <TextView
+    <ImageView
         android:id="@+id/btnWidgetNext"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:gravity="center"
-        android:text="⏭"
-        android:textColor="#FFFFFF"
-        android:textSize="20sp" />
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_marginStart="4dp"
+        android:src="@android:drawable/ic_media_next"
+        android:tint="#FFFFFF" />
 
 </LinearLayout>

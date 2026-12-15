@@ -12,7 +12,6 @@ class MusicWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) {
-            // 默认显示未知歌曲
             updateAppWidget(context, appWidgetManager, appWidgetId, false, "点击控制音乐")
         }
     }
@@ -21,8 +20,8 @@ class MusicWidgetProvider : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action == "ACTION_TOGGLE_PLAY" ||
             intent.action == "ACTION_PREV" ||
-            intent.action == "ACTION_NEXT") {
-
+            intent.action == "ACTION_NEXT"
+        ) {
             val serviceIntent = Intent(context, PlaybackService::class.java).apply {
                 action = intent.action
             }
@@ -31,23 +30,36 @@ class MusicWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        // 🚀 核心改动：增加了 songTitle 参数
-        fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, isPlaying: Boolean, songTitle: String) {
+        fun updateAppWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            isPlaying: Boolean,
+            songTitle: String
+        ) {
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
-            // 更新显示的文字和图标
+            views.setTextViewText(R.id.tvWidgetSong, songTitle.ifBlank { "点击控制音乐" })
+
+            // 🚀 使用纯白系统媒体图标，避免 Emoji 橙色底
             if (isPlaying) {
-                views.setTextViewText(R.id.tvWidgetSong, songTitle) // 显示歌名
-                views.setTextViewText(R.id.btnWidgetPlayPause, "⏸")
+                views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_pause)
             } else {
-                views.setTextViewText(R.id.tvWidgetSong, songTitle) // 暂停时也显示歌名
-                views.setTextViewText(R.id.btnWidgetPlayPause, "▶")
+                views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
             }
 
-            // 绑定按钮
-            views.setOnClickPendingIntent(R.id.btnWidgetPlayPause, getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1))
-            views.setOnClickPendingIntent(R.id.btnWidgetPrev, getPendingIntent(context, "ACTION_PREV", 2))
-            views.setOnClickPendingIntent(R.id.btnWidgetNext, getPendingIntent(context, "ACTION_NEXT", 3))
+            views.setOnClickPendingIntent(
+                R.id.btnWidgetPlayPause,
+                getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1)
+            )
+            views.setOnClickPendingIntent(
+                R.id.btnWidgetPrev,
+                getPendingIntent(context, "ACTION_PREV", 2)
+            )
+            views.setOnClickPendingIntent(
+                R.id.btnWidgetNext,
+                getPendingIntent(context, "ACTION_NEXT", 3)
+            )
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -57,7 +69,10 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 action = actionStr
             }
             return PendingIntent.getBroadcast(
-                context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
     }
