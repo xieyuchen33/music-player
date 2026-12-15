@@ -81,39 +81,59 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
         val currentIndex = intent.getIntExtra("SONG_INDEX", 0)
 
-        if (songList != null && songList.isNotEmpty()) {
-            val currentSong = songList[currentIndex]
-            tvTitle.text = currentSong.title
-            tvArtist.text = currentSong.artist
+        if (songList != null && songList.isNotEmpty() && currentIndex in songList.indices) {
+            val targetSong = songList[currentIndex]
+            tvTitle.text = targetSong.title
+            tvArtist.text = targetSong.artist
 
             val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
             controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
 
             controllerFuture?.addListener({
-                mediaController = controllerFuture?.get()
+                val controller = controllerFuture?.get()
+                mediaController = controller
+                if (controller == null) return@addListener
 
-                // 🚀 把 id 和 duration 放进 extras，方便服务恢复完整队列
-                val mediaItems = songList.map { song ->
-                    val extras = Bundle().apply {
-                        putLong("song_id", song.id)
-                        putLong("song_duration", song.duration)
+                // 🚀 判断当前播放器里是不是已经在放这首歌
+                val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
+                val isSameSong = !currentUri.isNullOrEmpty() &&
+                        currentUri == targetSong.path &&
+                        controller.mediaItemCount > 0
+
+                if (isSameSong) {
+                    // 已经在放这首歌：只同步 UI，不重置播放器，也不重新 play
+                    tvTitle.text = controller.currentMediaItem?.mediaMetadata?.title?.toString() ?: targetSong.title
+                    tvArtist.text = controller.currentMediaItem?.mediaMetadata?.artist?.toString() ?: targetSong.artist
+                    btnPlayPause.setImageResource(
+                        if (controller.isPlaying) android.R.drawable.ic_media_pause
+                        else android.R.drawable.ic_media_play
+                    )
+                    updateProgressRunnable.run()
+                } else {
+                    // 歌曲不同或播放器为空：正常设置队列并从目标歌曲开始播放
+                    val mediaItems = songList.map { song ->
+                        val extras = Bundle().apply {
+                            putLong("song_id", song.id)
+                            putLong("song_duration", song.duration)
+                        }
+                        MediaItem.Builder()
+                            .setUri(song.path)
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(song.title)
+                                    .setArtist(song.artist)
+                                    .setExtras(extras)
+                                    .build()
+                            ).build()
                     }
-                    MediaItem.Builder()
-                        .setUri(song.path)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(song.title)
-                                .setArtist(song.artist)
-                                .setExtras(extras)
-                                .build()
-                        ).build()
+
+                    controller.setMediaItems(mediaItems, currentIndex, 0)
+                    controller.prepare()
+                    controller.play()
                 }
 
-                mediaController?.setMediaItems(mediaItems, currentIndex, 0)
-                mediaController?.prepare()
-                mediaController?.play()
-
-                mediaController?.addListener(object : androidx.media3.common.Player.Listener {
+                // 监听播放器状态变化，刷新标题、图标、进度
+                controller.addListener(object : androidx.media3.common.Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         btnPlayPause.setImageResource(
                             if (isPlaying) android.R.drawable.ic_media_pause
@@ -122,7 +142,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val newIndex = mediaController?.currentMediaItemIndex ?: 0
+                        val newIndex = controller.currentMediaItemIndex
                         if (newIndex in songList.indices) {
                             val newSong = songList[newIndex]
                             tvTitle.text = newSong.title
@@ -138,26 +158,28 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 })
 
+                // 按钮控制
                 btnPlayPause.setOnClickListener {
-                    if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
+                    if (controller.isPlaying) controller.pause() else controller.play()
                 }
 
                 btnPrevious.setOnClickListener {
-                    if (mediaController?.hasPreviousMediaItem() == true) {
-                        mediaController?.seekToPreviousMediaItem()
+                    if (controller.hasPreviousMediaItem()) {
+                        controller.seekToPreviousMediaItem()
                     } else {
                         Toast.makeText(this, "已经是第一首了", Toast.LENGTH_SHORT).show()
                     }
                 }
 
                 btnNext.setOnClickListener {
-                    if (mediaController?.hasNextMediaItem() == true) {
-                        mediaController?.seekToNextMediaItem()
+                    if (controller.hasNextMediaItem()) {
+                        controller.seekToNextMediaItem()
                     } else {
                         Toast.makeText(this, "已经是最后一首了", Toast.LENGTH_SHORT).show()
                     }
                 }
 
+                // 进度条拖动
                 seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                         if (fromUser) {
@@ -172,11 +194,12 @@ class PlayerDetailActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(seekBar: SeekBar?) {
                         isUserSeeking = false
                         seekBar?.let {
-                            mediaController?.seekTo(it.progress.toLong())
+                            controller.seekTo(it.progress.toLong())
                         }
                     }
                 })
 
+                // 启动进度刷新
                 handler.removeCallbacks(updateProgressRunnable)
                 handler.post(updateProgressRunnable)
             }, MoreExecutors.directExecutor())
