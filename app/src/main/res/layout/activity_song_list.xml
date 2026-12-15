@@ -81,7 +81,7 @@
         android:layout_height="0dp"
         android:clipToPadding="false"
         android:paddingTop="6dp"
-        android:paddingBottom="84dp"
+        android:paddingBottom="88dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toBottomOf="@id/searchLayout" />
 
@@ -117,16 +117,20 @@
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent">
 
-        <!-- 🚀 进度条移到 MiniPlayer 最顶部 -->
-        <ProgressBar
+        <!-- 🚀 可拖动底部进度条 -->
+        <SeekBar
             android:id="@+id/pbBottomProgress"
-            style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="3dp"
+            android:layout_height="20dp"
+            android:background="@null"
             android:max="100"
+            android:paddingHorizontal="0dp"
+            android:paddingVertical="0dp"
             android:progress="0"
             android:progressBackgroundTint="#E0E0E0"
-            android:progressTint="#673AB7" />
+            android:progressTint="#673AB7"
+            android:splitTrack="false"
+            android:thumbTint="#673AB7" />
 
         <LinearLayout
             android:layout_width="match_parent"

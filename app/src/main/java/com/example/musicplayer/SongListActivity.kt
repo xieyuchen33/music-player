@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,13 +47,14 @@ class SongListActivity : AppCompatActivity() {
 
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
-    private lateinit var pbBottomProgress: ProgressBar
+    private lateinit var pbBottomProgress: SeekBar
 
     private val viewModel: SongListViewModel by viewModels()
     private var songList = mutableListOf<Song>()
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
+    private var isBottomSeeking = false
     private val progressHandler = Handler(Looper.getMainLooper())
 
     private val updateBottomProgressRunnable = object : Runnable {
@@ -161,6 +163,32 @@ class SongListActivity : AppCompatActivity() {
             viewModel.loadLocalMusic()
             Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
         }
+
+        // 🚀 拖动底部进度条调整播放进度
+        pbBottomProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    // 如果需要拖动时实时跳转，也可以在这里调用 seekTo
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isBottomSeeking = true
+                progressHandler.removeCallbacks(updateBottomProgressRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isBottomSeeking = false
+                val controller = mediaController
+                if (controller != null && controller.mediaItemCount > 0 && controller.duration > 0) {
+                    seekBar?.let {
+                        val target = it.progress.toLong().coerceIn(0L, controller.duration)
+                        controller.seekTo(target)
+                    }
+                }
+                startProgressUpdates()
+            }
+        })
     }
 
     private fun observeViewModel() {
@@ -201,7 +229,6 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    // 🚀 点击卡片左侧小三角的逻辑：原地播放/暂停，不跳详情页
     private fun handlePlayIconClick(clickedSong: Song) {
         val controller = mediaController
         if (controller == null) {
@@ -330,6 +357,7 @@ class SongListActivity : AppCompatActivity() {
         if (controller == null || controller.mediaItemCount == 0) {
             tvBottomTitle.text = "未在播放"
             btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
             refreshAdapterPlaybackState(null, false)
             return
@@ -355,16 +383,18 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun updateBottomProgress() {
+        if (isBottomSeeking) return
         val controller = mediaController ?: return
         if (controller.mediaItemCount == 0) {
+            pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
             return
         }
         val duration = controller.duration
         val position = controller.currentPosition
         if (duration > 0) {
-            pbBottomProgress.max = duration.toInt()
-            pbBottomProgress.progress = position.toInt()
+            pbBottomProgress.max = duration.toInt().coerceAtLeast(1)
+            pbBottomProgress.progress = position.toInt().coerceIn(0, pbBottomProgress.max)
         } else {
             pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
@@ -372,7 +402,6 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
-// 🚀 升级版卡片 Adapter：分离小三角点击与卡片点击
 class SongAdapter(
     private val songs: List<Song>,
     private val onItemClick: (Song) -> Unit,
@@ -414,12 +443,10 @@ class SongAdapter(
             holder.playIcon.setImageResource(android.R.drawable.ic_media_play)
         }
 
-        // 点小三角：只切换播放/暂停，不跳转
         holder.playIcon.setOnClickListener {
             onPlayIconClick(song)
         }
 
-        // 点卡片其他位置：跳转详情页
         holder.itemView.setOnClickListener {
             onItemClick(song)
         }
