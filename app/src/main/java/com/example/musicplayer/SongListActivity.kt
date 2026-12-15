@@ -110,16 +110,29 @@ class SongListActivity : AppCompatActivity() {
             startActivity(Intent(this, QueueActivity::class.java))
         }
 
+        // 点击底部栏跳转详情页，兼容本地路径与网络完整 URL
         tvBottomTitle.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             if (controller.mediaItemCount > 0) {
                 val intent = Intent(this, PlayerDetailActivity::class.java)
                 val currentList = mutableListOf<Song>()
+
                 for (i in 0 until controller.mediaItemCount) {
                     val item = controller.getMediaItemAt(i)
-                    val matchedSong = songList.find { it.path == item.localConfiguration?.uri?.path }
-                    if (matchedSong != null) currentList.add(matchedSong)
+                    val uriStr = item.localConfiguration?.uri?.toString()
+                    val uriPath = item.localConfiguration?.uri?.path
+
+                    val matchedSong = songList.find { it.path == uriStr || it.path == uriPath }
+                        ?: Song(
+                            id = 0,
+                            title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
+                            artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
+                            path = uriStr ?: "",
+                            duration = 30000L
+                        )
+                    currentList.add(matchedSong)
                 }
+
                 intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
                 intent.putExtra("SONG_INDEX", controller.currentMediaItemIndex)
                 startActivity(intent)
@@ -195,8 +208,16 @@ class SongListActivity : AppCompatActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); initMediaController() }
-    override fun onStop() { super.onStop(); controllerFuture?.let { MediaController.releaseFuture(it) }; mediaController = null }
+    override fun onStart() {
+        super.onStart()
+        initMediaController()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        mediaController = null
+    }
 
     private fun initMediaController() {
         val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
@@ -225,11 +246,13 @@ class SongListActivity : AppCompatActivity() {
         val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
 
         tvBottomTitle.text = "$title - $artist"
-        btnBottomPlayPause.setImageResource(if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        btnBottomPlayPause.setImageResource(
+            if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        )
     }
 }
 
-// 🚀 升级版卡片 Adapter
+// 升级版卡片 Adapter
 class SongAdapter(
     private val songs: List<Song>,
     private val onItemClick: (Song) -> Unit
@@ -260,7 +283,6 @@ class SongAdapter(
 
     override fun getItemCount() = songs.size
 
-    // 将毫秒格式化为 mm:ss
     private fun formatDuration(durationMs: Long): String {
         val totalSeconds = durationMs / 1000
         val minutes = totalSeconds / 60
