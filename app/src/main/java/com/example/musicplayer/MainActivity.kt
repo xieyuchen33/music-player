@@ -1,7 +1,10 @@
 package com.example.musicplayer
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,7 +13,9 @@ import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -36,25 +41,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val requestNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (!isGranted) {
+            Toast.makeText(this, "未开启通知权限，通知栏不会显示播放控制", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        requestNotificationPermissionIfNeeded()
 
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
         pbBottomProgress = findViewById(R.id.pbBottomProgress)
 
-        // 本地音乐入口
         findViewById<View>(R.id.btnLocalMusic).setOnClickListener {
             startActivity(Intent(this, SongListActivity::class.java))
         }
 
-        // 在线搜索入口
         findViewById<View>(R.id.btnOnlineSearch).setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
-        // MiniPlayer 控制
         btnBottomPlayPause.setOnClickListener {
             if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
         }
@@ -118,6 +130,18 @@ class MainActivity : AppCompatActivity() {
                 startProgressUpdates()
             }
         })
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     override fun onStart() {
