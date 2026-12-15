@@ -33,15 +33,9 @@
             </intent-filter>
         </service>
 
-        <!-- 页面注册 -->
+        <!-- 🚀 启动页：主页 -->
         <activity
             android:name=".MainActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- 启动页：歌曲列表 -->
-        <activity
-            android:name=".SongListActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -49,6 +43,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 本地音乐页 -->
+        <activity
+            android:name=".SongListActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 🚀 在线搜索页 -->
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".QueueActivity"

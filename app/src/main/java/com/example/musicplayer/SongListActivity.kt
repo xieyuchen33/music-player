@@ -11,8 +11,6 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -42,9 +40,6 @@ class SongListActivity : AppCompatActivity() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var progressBar: ProgressBar
     private lateinit var tvEmpty: TextView
-    private lateinit var etSearch: EditText
-    private lateinit var btnSearch: Button
-
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
     private lateinit var pbBottomProgress: SeekBar
@@ -90,8 +85,6 @@ class SongListActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         progressBar = findViewById(R.id.progressBar)
         tvEmpty = findViewById(R.id.tvEmpty)
-        etSearch = findViewById(R.id.etSearch)
-        btnSearch = findViewById(R.id.btnSearch)
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
         pbBottomProgress = findViewById(R.id.pbBottomProgress)
@@ -100,14 +93,9 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        btnSearch.setOnClickListener {
-            val keyword = etSearch.text.toString().trim()
-            if (keyword.isNotEmpty()) {
-                viewModel.searchOnlineMusic(keyword)
-                Toast.makeText(this, "正在搜索: $keyword", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
-            }
+        // 🚀 返回主页
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            finish()
         }
 
         btnBottomPlayPause.setOnClickListener {
@@ -164,13 +152,8 @@ class SongListActivity : AppCompatActivity() {
             Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
         }
 
-        // 🚀 拖动底部进度条调整播放进度
         pbBottomProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    // 如果需要拖动时实时跳转，也可以在这里调用 seekTo
-                }
-            }
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {}
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
                 isBottomSeeking = true
@@ -443,13 +426,8 @@ class SongAdapter(
             holder.playIcon.setImageResource(android.R.drawable.ic_media_play)
         }
 
-        holder.playIcon.setOnClickListener {
-            onPlayIconClick(song)
-        }
-
-        holder.itemView.setOnClickListener {
-            onItemClick(song)
-        }
+        holder.playIcon.setOnClickListener { onPlayIconClick(song) }
+        holder.itemView.setOnClickListener { onItemClick(song) }
     }
 
     override fun getItemCount() = songs.size
