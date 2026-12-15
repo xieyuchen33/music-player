@@ -117,7 +117,7 @@ class SongListActivity : AppCompatActivity() {
                 val currentList = mutableListOf<Song>()
                 for (i in 0 until controller.mediaItemCount) {
                     val item = controller.getMediaItemAt(i)
-                    val matchedSong = songList.find { it.path == item.localConfiguration?.uri?.toString() }
+                    val matchedSong = songList.find { it.path == item.localConfiguration?.uri?.path }
                     if (matchedSong != null) currentList.add(matchedSong)
                 }
                 intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
@@ -212,7 +212,6 @@ class SongListActivity : AppCompatActivity() {
         }, MoreExecutors.directExecutor())
     }
 
-    // 🚀 核心修复：直接读取播放器里的 Metadata，不再依赖 songList 匹配
     private fun updateBottomBarUI() {
         val controller = mediaController
         if (controller == null || controller.mediaItemCount == 0) {
@@ -222,7 +221,6 @@ class SongListActivity : AppCompatActivity() {
         }
 
         val currentItem = controller.currentMediaItem
-        // 🚀 直接从 Metadata 中读
         val title = currentItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
         val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
 
@@ -231,19 +229,42 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
-// 基础 Adapter 保持不变
-class SongAdapter(private val songs: List<Song>, private val onItemClick: (Song) -> Unit) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
-    class SongViewHolder(view: View) : RecyclerView.ViewHolder(view) { val title: TextView = view.findViewById(android.R.id.text1) }
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
-        return SongViewHolder(LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false))
+// 🚀 升级版卡片 Adapter
+class SongAdapter(
+    private val songs: List<Song>,
+    private val onItemClick: (Song) -> Unit
+) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
+
+    class SongViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val title: TextView = view.findViewById(R.id.tvSongTitle)
+        val artist: TextView = view.findViewById(R.id.tvSongArtist)
+        val duration: TextView = view.findViewById(R.id.tvSongDuration)
     }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_song, parent, false)
+        return SongViewHolder(view)
+    }
+
     override fun onBindViewHolder(holder: SongViewHolder, position: Int) {
         val song = songs[position]
-        holder.title.text = "${song.title} - ${song.artist}"
-        holder.title.setTextColor(android.graphics.Color.BLACK)
-        holder.title.textSize = 16f
-        holder.title.setPadding(30, 30, 30, 30)
-        holder.itemView.setOnClickListener { onItemClick(song) }
+        holder.title.text = song.title
+        holder.artist.text = song.artist
+        holder.duration.text = formatDuration(song.duration)
+
+        holder.itemView.setOnClickListener {
+            onItemClick(song)
+        }
     }
+
     override fun getItemCount() = songs.size
+
+    // 将毫秒格式化为 mm:ss
+    private fun formatDuration(durationMs: Long): String {
+        val totalSeconds = durationMs / 1000
+        val minutes = totalSeconds / 60
+        val seconds = totalSeconds % 60
+        return String.format("%02d:%02d", minutes, seconds)
+    }
 }
