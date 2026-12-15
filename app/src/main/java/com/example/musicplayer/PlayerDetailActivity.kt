@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -44,6 +45,7 @@ class PlayerDetailActivity : AppCompatActivity() {
     private lateinit var tvTotalTime: TextView
     private lateinit var tvLyrics: TextView
     private lateinit var scrollLyrics: ScrollView
+    private lateinit var tvPlayMode: TextView
 
     private var currentTitle = ""
     private var currentArtist = ""
@@ -87,13 +89,36 @@ class PlayerDetailActivity : AppCompatActivity() {
         tvTotalTime = findViewById(R.id.tvTotalTime)
         tvLyrics = findViewById(R.id.tvLyrics)
         scrollLyrics = findViewById(R.id.scrollLyrics)
+        tvPlayMode = findViewById(R.id.tvPlayMode)
 
-        // 🚀 点击歌词区域可以手动重新加载歌词
         tvLyrics.setOnClickListener {
             if (currentTitle.isNotEmpty()) {
                 loadLyrics(currentTitle, currentArtist, currentPath)
                 Toast.makeText(this, "正在重新加载歌词...", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        // 🚀 点击切换：列表循环 -> 随机播放 -> 顺序播放 -> 列表循环
+        tvPlayMode.setOnClickListener {
+            val controller = mediaController ?: return@setOnClickListener
+            when {
+                controller.shuffleModeEnabled -> {
+                    // 随机 -> 顺序
+                    controller.shuffleModeEnabled = false
+                    controller.repeatMode = Player.REPEAT_MODE_OFF
+                }
+                controller.repeatMode == Player.REPEAT_MODE_ALL -> {
+                    // 列表循环 -> 随机
+                    controller.shuffleModeEnabled = true
+                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                }
+                else -> {
+                    // 顺序 -> 列表循环
+                    controller.shuffleModeEnabled = false
+                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                }
+            }
+            updatePlayModeUI(controller)
         }
 
         val songList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -121,6 +146,8 @@ class PlayerDetailActivity : AppCompatActivity() {
                 val controller = controllerFuture?.get()
                 mediaController = controller
                 if (controller == null) return@addListener
+
+                updatePlayModeUI(controller)
 
                 val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
                 val isSameSong = !currentUri.isNullOrEmpty() &&
@@ -157,7 +184,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                     controller.play()
                 }
 
-                controller.addListener(object : androidx.media3.common.Player.Listener {
+                controller.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         btnPlayPause.setImageResource(
                             if (isPlaying) android.R.drawable.ic_media_pause
@@ -180,9 +207,17 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == androidx.media3.common.Player.STATE_READY) {
+                        if (playbackState == Player.STATE_READY) {
                             updateProgressRunnable.run()
                         }
+                    }
+
+                    override fun onRepeatModeChanged(repeatMode: Int) {
+                        updatePlayModeUI(controller)
+                    }
+
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                        updatePlayModeUI(controller)
                     }
                 })
 
@@ -229,7 +264,16 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
     }
 
-    // 🚀 歌词加载
+    // 🚀 根据播放器状态刷新模式文字
+    private fun updatePlayModeUI(controller: MediaController) {
+        val text = when {
+            controller.shuffleModeEnabled -> "随机播放"
+            controller.repeatMode == Player.REPEAT_MODE_ALL -> "列表循环"
+            else -> "顺序播放"
+        }
+        tvPlayMode.text = text
+    }
+
     private fun loadLyrics(title: String, artist: String, path: String) {
         lyricsJob?.cancel()
         tvLyrics.text = "正在联网搜索歌词..."
@@ -245,11 +289,9 @@ class PlayerDetailActivity : AppCompatActivity() {
     }
 
     private suspend fun fetchLyricsInternal(title: String, artist: String, path: String): String? {
-        // 1. 本地同名 .lrc
         val localLyrics = readLocalLrc(path)
         if (!localLyrics.isNullOrBlank()) return localLyrics
 
-        // 2. 在线 LRCLIB 多轮宽松搜索
         return try {
             val client = OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
@@ -301,7 +343,6 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
     }
 
-    // 去掉括号后缀、feat/ft 等，提高匹配率
     private fun cleanSongTitle(title: String): String {
         return title
             .replace(Regex("[(（\\[【].*?[)）\\]】]"), "")
