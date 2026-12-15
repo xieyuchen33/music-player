@@ -177,13 +177,19 @@ class SongListActivity : AppCompatActivity() {
                     songList.clear()
                     songList.addAll(state.songs)
 
-                    recyclerView.adapter = SongAdapter(songList) { clickedSong ->
-                        val intent = Intent(this, PlayerDetailActivity::class.java)
-                        intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
-                        val currentIndex = songList.indexOf(clickedSong)
-                        intent.putExtra("SONG_INDEX", currentIndex)
-                        startActivity(intent)
-                    }
+                    recyclerView.adapter = SongAdapter(
+                        songs = songList,
+                        onItemClick = { clickedSong ->
+                            val intent = Intent(this, PlayerDetailActivity::class.java)
+                            intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
+                            val currentIndex = songList.indexOf(clickedSong)
+                            intent.putExtra("SONG_INDEX", currentIndex)
+                            startActivity(intent)
+                        },
+                        onPlayIconClick = { clickedSong ->
+                            handlePlayIconClick(clickedSong)
+                        }
+                    )
                     updateBottomBarUI()
                 }
                 is SongListViewModel.UiState.Error -> {
@@ -192,6 +198,48 @@ class SongListActivity : AppCompatActivity() {
                     tvEmpty.visibility = View.VISIBLE
                 }
             }
+        }
+    }
+
+    // 🚀 点击卡片左侧小三角的逻辑：原地播放/暂停，不跳详情页
+    private fun handlePlayIconClick(clickedSong: Song) {
+        val controller = mediaController
+        if (controller == null) {
+            Toast.makeText(this, "播放器尚未连接，请稍后再试", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
+        val isSameSong = !currentUri.isNullOrEmpty() && currentUri == clickedSong.path
+
+        if (isSameSong) {
+            if (controller.isPlaying) controller.pause() else controller.play()
+        } else {
+            val index = songList.indexOf(clickedSong)
+            if (index < 0) return
+
+            val mediaItems = buildMediaItems(songList)
+            controller.setMediaItems(mediaItems, index, 0)
+            controller.prepare()
+            controller.play()
+        }
+    }
+
+    private fun buildMediaItems(list: List<Song>): List<MediaItem> {
+        return list.map { song ->
+            val extras = Bundle().apply {
+                putLong("song_id", song.id)
+                putLong("song_duration", song.duration)
+            }
+            MediaItem.Builder()
+                .setUri(song.path)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(song.title)
+                        .setArtist(song.artist)
+                        .setExtras(extras)
+                        .build()
+                ).build()
         }
     }
 
@@ -249,10 +297,9 @@ class SongListActivity : AppCompatActivity() {
         }, MoreExecutors.directExecutor())
     }
 
-    // 🚀 真正的恢复逻辑：从 DataStore 读完整队列、索引、进度，恢复到播放器
     private fun restorePlaybackIfNeeded() {
         val controller = mediaController ?: return
-        if (controller.mediaItemCount > 0) return // 已有播放队列，不覆盖
+        if (controller.mediaItemCount > 0) return
 
         CoroutineScope(Dispatchers.IO).launch {
             val prefs = PrefsManager(this@SongListActivity)
@@ -263,25 +310,9 @@ class SongListActivity : AppCompatActivity() {
             val savedPosition = prefs.getSavedPosition()
 
             withContext(Dispatchers.Main) {
-                val items = queue.map { song ->
-                    val extras = Bundle().apply {
-                        putLong("song_id", song.id)
-                        putLong("song_duration", song.duration)
-                    }
-                    MediaItem.Builder()
-                        .setUri(song.path)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(song.title)
-                                .setArtist(song.artist)
-                                .setExtras(extras)
-                                .build()
-                        ).build()
-                }
-
+                val items = buildMediaItems(queue)
                 controller.setMediaItems(items, savedIndex, savedPosition)
                 controller.prepare()
-                // 不自动 play，保留在保存的进度等待用户继续
                 updateBottomBarUI()
                 updateBottomProgress()
                 Toast.makeText(this@SongListActivity, "已恢复上次播放队列与进度", Toast.LENGTH_SHORT).show()
@@ -300,6 +331,7 @@ class SongListActivity : AppCompatActivity() {
             tvBottomTitle.text = "未在播放"
             btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
             pbBottomProgress.progress = 0
+            refreshAdapterPlaybackState(null, false)
             return
         }
 
@@ -312,6 +344,14 @@ class SongListActivity : AppCompatActivity() {
             if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
         updateBottomProgress()
+        refreshAdapterPlaybackState(
+            currentItem?.localConfiguration?.uri?.toString(),
+            controller.isPlaying
+        )
+    }
+
+    private fun refreshAdapterPlaybackState(currentPath: String?, isPlaying: Boolean) {
+        (recyclerView.adapter as? SongAdapter)?.updatePlaybackState(currentPath, isPlaying)
     }
 
     private fun updateBottomProgress() {
@@ -332,15 +372,27 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
+// 🚀 升级版卡片 Adapter：分离小三角点击与卡片点击
 class SongAdapter(
     private val songs: List<Song>,
-    private val onItemClick: (Song) -> Unit
+    private val onItemClick: (Song) -> Unit,
+    private val onPlayIconClick: (Song) -> Unit
 ) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
+
+    private var currentPlayingPath: String? = null
+    private var isPlaying: Boolean = false
+
+    fun updatePlaybackState(path: String?, playing: Boolean) {
+        currentPlayingPath = path
+        isPlaying = playing
+        notifyDataSetChanged()
+    }
 
     class SongViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val title: TextView = view.findViewById(R.id.tvSongTitle)
         val artist: TextView = view.findViewById(R.id.tvSongArtist)
         val duration: TextView = view.findViewById(R.id.tvSongDuration)
+        val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
@@ -355,6 +407,19 @@ class SongAdapter(
         holder.artist.text = song.artist
         holder.duration.text = formatDuration(song.duration)
 
+        val isCurrent = !currentPlayingPath.isNullOrEmpty() && currentPlayingPath == song.path
+        if (isCurrent && isPlaying) {
+            holder.playIcon.setImageResource(android.R.drawable.ic_media_pause)
+        } else {
+            holder.playIcon.setImageResource(android.R.drawable.ic_media_play)
+        }
+
+        // 点小三角：只切换播放/暂停，不跳转
+        holder.playIcon.setOnClickListener {
+            onPlayIconClick(song)
+        }
+
+        // 点卡片其他位置：跳转详情页
         holder.itemView.setOnClickListener {
             onItemClick(song)
         }
