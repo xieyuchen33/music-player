@@ -23,6 +23,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -66,7 +67,6 @@ class SongListActivity : AppCompatActivity() {
     ) { isGranted: Boolean ->
         if (isGranted) {
             viewModel.loadLocalMusic()
-            loadLastProgress()
         } else {
             tvEmpty.text = "您拒绝了权限，无法读取本地音乐。"
             tvEmpty.visibility = View.VISIBLE
@@ -134,14 +134,15 @@ class SongListActivity : AppCompatActivity() {
                     val item = controller.getMediaItemAt(i)
                     val uriStr = item.localConfiguration?.uri?.toString()
                     val uriPath = item.localConfiguration?.uri?.path
+                    val extras = item.mediaMetadata.extras
 
                     val matchedSong = songList.find { it.path == uriStr || it.path == uriPath }
                         ?: Song(
-                            id = 0,
+                            id = extras?.getLong("song_id", 0L) ?: 0L,
                             title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
                             artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
                             path = uriStr ?: "",
-                            duration = 30000L
+                            duration = extras?.getLong("song_duration", 30000L) ?: 30000L
                         )
                     currentList.add(matchedSong)
                 }
@@ -203,21 +204,8 @@ class SongListActivity : AppCompatActivity() {
 
         if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
             viewModel.loadLocalMusic()
-            loadLastProgress()
         } else {
             requestPermissionLauncher.launch(permission)
-        }
-    }
-
-    private fun loadLastProgress() {
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefsManager = PrefsManager(this@SongListActivity)
-            val lastPath = prefsManager.getLastSongPath()
-            if (lastPath != null) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@SongListActivity, "上次播放记录已加载", Toast.LENGTH_SHORT).show()
-                }
-            }
         }
     }
 
@@ -243,18 +231,62 @@ class SongListActivity : AppCompatActivity() {
                     updateBottomBarUI()
                     if (isPlaying) startProgressUpdates()
                 }
+
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     updateBottomBarUI()
                     updateBottomProgress()
                 }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     updateBottomBarUI()
                     updateBottomProgress()
                 }
             })
+
             updateBottomBarUI()
             startProgressUpdates()
+            restorePlaybackIfNeeded()
         }, MoreExecutors.directExecutor())
+    }
+
+    // 🚀 真正的恢复逻辑：从 DataStore 读完整队列、索引、进度，恢复到播放器
+    private fun restorePlaybackIfNeeded() {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount > 0) return // 已有播放队列，不覆盖
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val prefs = PrefsManager(this@SongListActivity)
+            val queue = prefs.getSavedQueue()
+            if (queue.isEmpty()) return@launch
+
+            val savedIndex = prefs.getSavedIndex().coerceIn(0, queue.size - 1)
+            val savedPosition = prefs.getSavedPosition()
+
+            withContext(Dispatchers.Main) {
+                val items = queue.map { song ->
+                    val extras = Bundle().apply {
+                        putLong("song_id", song.id)
+                        putLong("song_duration", song.duration)
+                    }
+                    MediaItem.Builder()
+                        .setUri(song.path)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(song.title)
+                                .setArtist(song.artist)
+                                .setExtras(extras)
+                                .build()
+                        ).build()
+                }
+
+                controller.setMediaItems(items, savedIndex, savedPosition)
+                controller.prepare()
+                // 不自动 play，保留在保存的进度等待用户继续
+                updateBottomBarUI()
+                updateBottomProgress()
+                Toast.makeText(this@SongListActivity, "已恢复上次播放队列与进度", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun startProgressUpdates() {
@@ -300,7 +332,6 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
-// 升级版卡片 Adapter
 class SongAdapter(
     private val songs: List<Song>,
     private val onItemClick: (Song) -> Unit

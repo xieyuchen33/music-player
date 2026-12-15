@@ -3,10 +3,13 @@ package com.example.musicplayer
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -16,17 +19,24 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ALL
 
-        // 🚀 核心改动：监听器加上 onMediaItemTransition
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 super.onIsPlayingChanged(isPlaying)
                 updateWidgetUI(isPlaying)
+                saveCurrentStateAsync()
             }
 
-            // 当切歌时，也要刷新小组件的文字
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 super.onMediaItemTransition(mediaItem, reason)
                 updateWidgetUI(player.isPlaying)
+                saveCurrentStateAsync()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                super.onPlaybackStateChanged(playbackState)
+                if (playbackState == Player.STATE_READY) {
+                    saveCurrentStateAsync()
+                }
             }
         })
 
@@ -53,25 +63,69 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        // 🚀 划掉后台前同步阻塞保存当前完整状态
+        saveCurrentStateBlocking()
         mediaSession?.player?.stop()
         mediaSession?.player?.release()
         stopSelf()
     }
 
-    // 🚀 核心改动：获取当前歌名，并传给小组件
+    private fun saveCurrentStateAsync() {
+        val player = mediaSession?.player ?: return
+        if (player.mediaItemCount == 0) return
+        val queue = buildSongQueue(player)
+        val index = player.currentMediaItemIndex
+        val pos = player.currentPosition
+
+        Thread {
+            runBlocking(Dispatchers.IO) {
+                PrefsManager(applicationContext).savePlaybackState(queue, index, pos)
+            }
+        }.start()
+    }
+
+    private fun saveCurrentStateBlocking() {
+        val player = mediaSession?.player ?: return
+        if (player.mediaItemCount == 0) return
+        val queue = buildSongQueue(player)
+        val index = player.currentMediaItemIndex
+        val pos = player.currentPosition
+
+        runBlocking(Dispatchers.IO) {
+            PrefsManager(applicationContext).savePlaybackState(queue, index, pos)
+        }
+    }
+
+    private fun buildSongQueue(player: Player): List<Song> {
+        val list = mutableListOf<Song>()
+        for (i in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            val extras = item.mediaMetadata.extras
+            list.add(
+                Song(
+                    id = extras?.getLong("song_id", 0L) ?: 0L,
+                    title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
+                    artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
+                    path = item.localConfiguration?.uri?.toString() ?: "",
+                    duration = extras?.getLong("song_duration", 30000L) ?: 30000L
+                )
+            )
+        }
+        return list
+    }
+
     private fun updateWidgetUI(isPlaying: Boolean) {
         val currentTitle = mediaSession?.player?.currentMediaItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
-
         val appWidgetManager = AppWidgetManager.getInstance(this)
         val thisWidget = ComponentName(this, MusicWidgetProvider::class.java)
         val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
         for (appWidgetId in allWidgetIds) {
-            // 把 isPlaying 和 currentTitle 一起传过去
             MusicWidgetProvider.updateAppWidget(this, appWidgetManager, appWidgetId, isPlaying, currentTitle)
         }
     }
 
     override fun onDestroy() {
+        saveCurrentStateBlocking()
         mediaSession?.run {
             player.release()
             release()

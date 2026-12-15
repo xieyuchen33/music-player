@@ -6,19 +6,44 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
-// 声明 DataStore 实例
 val Context.dataStore by preferencesDataStore(name = "music_prefs")
 
 class PrefsManager(private val context: Context) {
 
     companion object {
-        // 定义存储的键
         val LAST_SONG_PATH = stringPreferencesKey("last_song_path")
         val LAST_POSITION = stringPreferencesKey("last_position")
+        val LAST_QUEUE_JSON = stringPreferencesKey("last_queue_json")
+        val LAST_INDEX = stringPreferencesKey("last_index")
     }
 
-    // 保存进度
+    // 保存完整播放状态：队列、当前索引、播放位置
+    suspend fun savePlaybackState(queue: List<Song>, currentIndex: Int, positionMs: Long) {
+        val array = JSONArray()
+        queue.forEach { song ->
+            val obj = JSONObject()
+            obj.put("id", song.id)
+            obj.put("title", song.title)
+            obj.put("artist", song.artist)
+            obj.put("path", song.path)
+            obj.put("duration", song.duration)
+            array.put(obj)
+        }
+
+        context.dataStore.edit { prefs ->
+            prefs[LAST_QUEUE_JSON] = array.toString()
+            prefs[LAST_INDEX] = currentIndex.toString()
+            prefs[LAST_POSITION] = positionMs.toString()
+            if (currentIndex in queue.indices) {
+                prefs[LAST_SONG_PATH] = queue[currentIndex].path
+            }
+        }
+    }
+
+    // 兼容旧调用：只更新进度和路径，不覆盖队列
     suspend fun saveProgress(songPath: String, position: Long) {
         context.dataStore.edit { prefs ->
             prefs[LAST_SONG_PATH] = songPath
@@ -26,10 +51,42 @@ class PrefsManager(private val context: Context) {
         }
     }
 
-    // 读取上次的歌曲路径
     suspend fun getLastSongPath(): String? {
-        return context.dataStore.data.map { prefs ->
-            prefs[LAST_SONG_PATH]
+        return context.dataStore.data.map { it[LAST_SONG_PATH] }.first()
+    }
+
+    suspend fun getSavedPosition(): Long {
+        return context.dataStore.data.map {
+            it[LAST_POSITION]?.toLongOrNull() ?: 0L
         }.first()
+    }
+
+    suspend fun getSavedIndex(): Int {
+        return context.dataStore.data.map {
+            it[LAST_INDEX]?.toIntOrNull() ?: 0
+        }.first()
+    }
+
+    suspend fun getSavedQueue(): List<Song> {
+        val jsonStr = context.dataStore.data.map { it[LAST_QUEUE_JSON] }.first() ?: return emptyList()
+        val songs = mutableListOf<Song>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                songs.add(
+                    Song(
+                        id = obj.optLong("id", 0L),
+                        title = obj.optString("title", "未知歌曲"),
+                        artist = obj.optString("artist", "未知歌手"),
+                        path = obj.optString("path", ""),
+                        duration = obj.optLong("duration", 30000L)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return songs
     }
 }

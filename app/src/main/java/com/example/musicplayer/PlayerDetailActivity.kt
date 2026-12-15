@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.View
 import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
@@ -74,7 +73,6 @@ class PlayerDetailActivity : AppCompatActivity() {
         tvCurrentTime = findViewById(R.id.tvCurrentTime)
         tvTotalTime = findViewById(R.id.tvTotalTime)
 
-        // 接收歌单与索引
         val songList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableArrayListExtra("SONG_LIST", Song::class.java)
         } else {
@@ -94,13 +92,19 @@ class PlayerDetailActivity : AppCompatActivity() {
             controllerFuture?.addListener({
                 mediaController = controllerFuture?.get()
 
+                // 🚀 把 id 和 duration 放进 extras，方便服务恢复完整队列
                 val mediaItems = songList.map { song ->
+                    val extras = Bundle().apply {
+                        putLong("song_id", song.id)
+                        putLong("song_duration", song.duration)
+                    }
                     MediaItem.Builder()
                         .setUri(song.path)
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(song.title)
                                 .setArtist(song.artist)
+                                .setExtras(extras)
                                 .build()
                         ).build()
                 }
@@ -111,11 +115,10 @@ class PlayerDetailActivity : AppCompatActivity() {
 
                 mediaController?.addListener(object : androidx.media3.common.Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        if (isPlaying) {
-                            btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-                        } else {
-                            btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
-                        }
+                        btnPlayPause.setImageResource(
+                            if (isPlaying) android.R.drawable.ic_media_pause
+                            else android.R.drawable.ic_media_play
+                        )
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -136,11 +139,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                 })
 
                 btnPlayPause.setOnClickListener {
-                    if (mediaController?.isPlaying == true) {
-                        mediaController?.pause()
-                    } else {
-                        mediaController?.play()
-                    }
+                    if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
                 }
 
                 btnPrevious.setOnClickListener {
@@ -159,7 +158,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 }
 
-                // 进度条拖动监听
                 seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                         if (fromUser) {
@@ -179,7 +177,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                     }
                 })
 
-                // 启动进度刷新
                 handler.removeCallbacks(updateProgressRunnable)
                 handler.post(updateProgressRunnable)
             }, MoreExecutors.directExecutor())
@@ -197,19 +194,15 @@ class PlayerDetailActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-
-        // 停止进度刷新
         handler.removeCallbacks(updateProgressRunnable)
 
-        // 保存进度
         mediaController?.let { controller ->
             val currentSongPath = controller.currentMediaItem?.localConfiguration?.uri?.toString()
             val currentPosition = controller.currentPosition
 
             if (currentSongPath != null) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    val prefsManager = PrefsManager(this@PlayerDetailActivity)
-                    prefsManager.saveProgress(currentSongPath, currentPosition)
+                    PrefsManager(this@PlayerDetailActivity).saveProgress(currentSongPath, currentPosition)
                 }
             }
         }
