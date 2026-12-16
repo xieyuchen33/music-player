@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -67,8 +68,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
-        // 🚀 主页睡眠定时入口
-        findViewById<View>(R.id.btnSleepTimer).setOnClickListener {
+        // 🚀 右上角定时图标
+        findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
 

@@ -14,7 +14,9 @@ import java.util.Locale
 class SleepTimerActivity : AppCompatActivity() {
 
     private lateinit var tvTimerStatus: TextView
-    private lateinit var etMinutes: EditText
+    private lateinit var etHour: EditText
+    private lateinit var etMinute: EditText
+    private lateinit var etSecond: EditText
     private var uiCountDownTimer: CountDownTimer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,7 +24,9 @@ class SleepTimerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_sleep_timer)
 
         tvTimerStatus = findViewById(R.id.tvTimerStatus)
-        etMinutes = findViewById(R.id.etMinutes)
+        etHour = findViewById(R.id.etHour)
+        etMinute = findViewById(R.id.etMinute)
+        etSecond = findViewById(R.id.etSecond)
         val btnStartTimer = findViewById<Button>(R.id.btnStartTimer)
         val btnCancelTimer = findViewById<Button>(R.id.btnCancelTimer)
 
@@ -38,20 +42,19 @@ class SleepTimerActivity : AppCompatActivity() {
         }
 
         btnStartTimer.setOnClickListener {
-            val inputText = etMinutes.text.toString()
-            if (inputText.isNotEmpty()) {
-                val minutes = inputText.toLongOrNull()
-                if (minutes != null && minutes > 0) {
-                    val millis = minutes * 60 * 1000L
-                    sendTimerToService(millis)
-                    startUiCountdown(millis)
-                    Toast.makeText(this, "睡眠定时已启动", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "请输入有效的数字", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                Toast.makeText(this, "请输入分钟数", Toast.LENGTH_SHORT).show()
+            val hour = etHour.text.toString().toLongOrNull() ?: 0L
+            val minute = etMinute.text.toString().toLongOrNull() ?: 0L
+            val second = etSecond.text.toString().toLongOrNull() ?: 0L
+
+            val millis = (hour * 3600 + minute * 60 + second) * 1000L
+            if (millis <= 0) {
+                Toast.makeText(this, "请输入有效的时/分/秒", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+
+            sendTimerToService(millis)
+            startUiCountdown(millis)
+            Toast.makeText(this, "睡眠定时已启动", Toast.LENGTH_SHORT).show()
         }
 
         btnCancelTimer.setOnClickListener {
@@ -75,16 +78,24 @@ class SleepTimerActivity : AppCompatActivity() {
 
         uiCountDownTimer?.cancel()
         tvTimerStatus.text = "未设置定时"
-        etMinutes.text.clear()
+        etHour.text.clear()
+        etMinute.text.clear()
+        etSecond.text.clear()
     }
 
     private fun startUiCountdown(millisInFuture: Long) {
         uiCountDownTimer?.cancel()
         uiCountDownTimer = object : CountDownTimer(millisInFuture, 1000) {
             override fun onTick(millisUntilFinished: Long) {
-                val minutes = millisUntilFinished / 1000 / 60
-                val seconds = millisUntilFinished / 1000 % 60
-                tvTimerStatus.text = String.format(Locale.getDefault(), "倒计时: %02d:%02d", minutes, seconds)
+                val totalSeconds = millisUntilFinished / 1000
+                val hours = totalSeconds / 3600
+                val minutes = totalSeconds % 3600 / 60
+                val seconds = totalSeconds % 60
+                tvTimerStatus.text = String.format(
+                    Locale.getDefault(),
+                    "倒计时: %02d:%02d:%02d",
+                    hours, minutes, seconds
+                )
             }
 
             override fun onFinish() {
@@ -95,7 +106,6 @@ class SleepTimerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // 🚀 只取消页面上的显示计时，全局服务里的定时继续
         uiCountDownTimer?.cancel()
     }
 }

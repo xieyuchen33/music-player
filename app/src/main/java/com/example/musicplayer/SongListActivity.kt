@@ -11,6 +11,8 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -43,9 +45,18 @@ class SongListActivity : AppCompatActivity() {
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
     private lateinit var pbBottomProgress: SeekBar
+    private lateinit var tvImport: TextView
+    private lateinit var importBar: View
+    private lateinit var btnImportConfirm: Button
+    private lateinit var btnImportCancel: Button
 
     private val viewModel: SongListViewModel by viewModels()
     private var songList = mutableListOf<Song>()
+    private var allScannedSongs = mutableListOf<Song>()
+
+    private var importMode = false
+    private val selectedPaths = mutableSetOf<String>()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
@@ -88,6 +99,10 @@ class SongListActivity : AppCompatActivity() {
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
         pbBottomProgress = findViewById(R.id.pbBottomProgress)
+        tvImport = findViewById(R.id.tvImport)
+        importBar = findViewById(R.id.importBar)
+        btnImportConfirm = findViewById(R.id.btnImportConfirm)
+        btnImportCancel = findViewById(R.id.btnImportCancel)
 
         recyclerView.layoutManager = LinearLayoutManager(this)
     }
@@ -95,6 +110,29 @@ class SongListActivity : AppCompatActivity() {
     private fun setupListeners() {
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
             finish()
+        }
+
+        findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
+            startActivity(Intent(this, SleepTimerActivity::class.java))
+        }
+
+        // 🚀 点击导入：进入导入模式并重新扫描本地音乐
+        tvImport.setOnClickListener {
+            if (importMode) {
+                exitImportMode()
+            } else {
+                enterImportMode()
+                viewModel.loadLocalMusic()
+                Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnImportCancel.setOnClickListener {
+            exitImportMode()
+        }
+
+        btnImportConfirm.setOnClickListener {
+            confirmImport()
         }
 
         btnBottomPlayPause.setOnClickListener {
@@ -142,15 +180,6 @@ class SongListActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
-            startActivity(Intent(this, SleepTimerActivity::class.java))
-        }
-
-        findViewById<ImageButton>(R.id.btnRefresh).setOnClickListener {
-            viewModel.loadLocalMusic()
-            Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
-        }
-
         pbBottomProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {}
 
@@ -184,29 +213,115 @@ class SongListActivity : AppCompatActivity() {
                     progressBar.visibility = View.GONE
                     tvEmpty.visibility = View.GONE
 
-                    songList.clear()
-                    songList.addAll(state.songs)
+                    allScannedSongs.clear()
+                    allScannedSongs.addAll(state.songs)
 
-                    recyclerView.adapter = SongAdapter(
-                        songs = songList,
-                        onItemClick = { clickedSong ->
-                            val intent = Intent(this, PlayerDetailActivity::class.java)
-                            intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
-                            val currentIndex = songList.indexOf(clickedSong)
-                            intent.putExtra("SONG_INDEX", currentIndex)
-                            startActivity(intent)
-                        },
-                        onPlayIconClick = { clickedSong ->
-                            handlePlayIconClick(clickedSong)
-                        }
-                    )
-                    updateBottomBarUI()
+                    if (importMode) {
+                        showImportList()
+                    } else {
+                        loadImportedAndShow()
+                    }
                 }
                 is SongListViewModel.UiState.Error -> {
                     progressBar.visibility = View.GONE
-                    tvEmpty.text = state.message
-                    tvEmpty.visibility = View.VISIBLE
+                    allScannedSongs.clear()
+                    if (importMode) {
+                        showImportList()
+                    } else {
+                        songList.clear()
+                        tvEmpty.text = state.message
+                        tvEmpty.visibility = View.VISIBLE
+                        recyclerView.adapter = null
+                        updateBottomBarUI()
+                    }
                 }
+            }
+        }
+    }
+
+    private fun loadImportedAndShow() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val imported = PrefsManager(this@SongListActivity).getImportedSongs()
+            withContext(Dispatchers.Main) {
+                val toShow = imported ?: allScannedSongs
+                applyDisplayedSongs(toShow)
+            }
+        }
+    }
+
+    private fun applyDisplayedSongs(list: List<Song>) {
+        songList.clear()
+        songList.addAll(list)
+
+        if (songList.isEmpty()) {
+            tvEmpty.text = "暂无歌曲\n可点击右上角“导入”选择本地音乐"
+            tvEmpty.visibility = View.VISIBLE
+            recyclerView.adapter = null
+            updateBottomBarUI()
+            return
+        }
+
+        tvEmpty.visibility = View.GONE
+        recyclerView.adapter = SongAdapter(
+            songs = songList,
+            onItemClick = { clickedSong ->
+                val intent = Intent(this, PlayerDetailActivity::class.java)
+                intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
+                val currentIndex = songList.indexOf(clickedSong)
+                intent.putExtra("SONG_INDEX", currentIndex)
+                startActivity(intent)
+            },
+            onPlayIconClick = { clickedSong ->
+                handlePlayIconClick(clickedSong)
+            }
+        )
+        updateBottomBarUI()
+    }
+
+    private fun enterImportMode() {
+        importMode = true
+        selectedPaths.clear()
+        tvImport.text = "取消"
+        importBar.visibility = View.VISIBLE
+        // 先清空旧展示，等 Loading/Success 状态接管
+        recyclerView.adapter = null
+    }
+
+    private fun exitImportMode() {
+        importMode = false
+        tvImport.text = "导入"
+        importBar.visibility = View.GONE
+        selectedPaths.clear()
+        loadImportedAndShow()
+    }
+
+    private fun showImportList() {
+        if (allScannedSongs.isEmpty()) {
+            recyclerView.adapter = null
+            tvEmpty.text = "暂未找到可导入的本地音乐"
+            tvEmpty.visibility = View.VISIBLE
+            return
+        }
+        tvEmpty.visibility = View.GONE
+        recyclerView.adapter = ImportAdapter(allScannedSongs, selectedPaths)
+    }
+
+    private fun confirmImport() {
+        val selectedSongs = allScannedSongs.filter { selectedPaths.contains(it.path) }
+        if (selectedSongs.isEmpty()) {
+            Toast.makeText(this, "请先勾选要导入的歌曲", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        CoroutineScope(Dispatchers.IO).launch {
+            PrefsManager(this@SongListActivity).saveImportedSongs(selectedSongs)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@SongListActivity,
+                    "已导入 ${selectedSongs.size} 首歌曲",
+                    Toast.LENGTH_SHORT
+                ).show()
+                exitImportMode()
             }
         }
     }
@@ -360,7 +475,6 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
-// 🚀 统一卡片 Adapter：当前播放高亮、图标同步
 class SongAdapter(
     private var songs: List<Song>,
     private val onItemClick: (Song) -> Unit,
@@ -417,6 +531,57 @@ class SongAdapter(
 
         holder.playIcon.setOnClickListener { onPlayIconClick(song) }
         holder.itemView.setOnClickListener { onItemClick(song) }
+    }
+
+    override fun getItemCount() = songs.size
+
+    private fun formatDuration(durationMs: Long): String {
+        val totalSeconds = durationMs / 1000
+        val minutes = totalSeconds / 60
+        val seconds = totalSeconds % 60
+        return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
+    }
+}
+
+class ImportAdapter(
+    private val songs: List<Song>,
+    private val selectedPaths: MutableSet<String>
+) : RecyclerView.Adapter<ImportAdapter.ImportViewHolder>() {
+
+    class ImportViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val title: TextView = view.findViewById(R.id.tvSongTitle)
+        val artist: TextView = view.findViewById(R.id.tvSongArtist)
+        val duration: TextView = view.findViewById(R.id.tvSongDuration)
+        val cbSelect: CheckBox = view.findViewById(R.id.cbSelect)
+        val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImportViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_song, parent, false)
+        return ImportViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: ImportViewHolder, position: Int) {
+        val song = songs[position]
+        holder.title.text = song.title
+        holder.artist.text = song.artist
+        holder.duration.text = formatDuration(song.duration)
+
+        holder.playIcon.visibility = View.GONE
+        holder.cbSelect.visibility = View.VISIBLE
+
+        holder.cbSelect.setOnCheckedChangeListener(null)
+        holder.cbSelect.isChecked = selectedPaths.contains(song.path)
+        holder.cbSelect.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
+        }
+
+        holder.itemView.setOnClickListener {
+            val newChecked = !selectedPaths.contains(song.path)
+            if (newChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
+            holder.cbSelect.isChecked = newChecked
+        }
     }
 
     override fun getItemCount() = songs.size

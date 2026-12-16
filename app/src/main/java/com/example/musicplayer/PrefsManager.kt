@@ -19,6 +19,7 @@ class PrefsManager(private val context: Context) {
         val LAST_QUEUE_JSON = stringPreferencesKey("last_queue_json")
         val LAST_INDEX = stringPreferencesKey("last_index")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        val IMPORTED_SONGS_JSON = stringPreferencesKey("imported_songs_json")
     }
 
     suspend fun savePlaybackState(queue: List<Song>, currentIndex: Int, positionMs: Long) {
@@ -68,28 +69,9 @@ class PrefsManager(private val context: Context) {
 
     suspend fun getSavedQueue(): List<Song> {
         val jsonStr = context.dataStore.data.map { it[LAST_QUEUE_JSON] }.first() ?: return emptyList()
-        val songs = mutableListOf<Song>()
-        try {
-            val array = JSONArray(jsonStr)
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                songs.add(
-                    Song(
-                        id = obj.optLong("id", 0L),
-                        title = obj.optString("title", "未知歌曲"),
-                        artist = obj.optString("artist", "未知歌手"),
-                        path = obj.optString("path", ""),
-                        duration = obj.optLong("duration", 30000L)
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        return songs
+        return parseSongs(jsonStr)
     }
 
-    // 🚀 搜索历史
     suspend fun saveSearchKeyword(keyword: String) {
         val kw = keyword.trim()
         if (kw.isEmpty()) return
@@ -119,5 +101,50 @@ class PrefsManager(private val context: Context) {
             e.printStackTrace()
         }
         return result
+    }
+
+    // 🚀 保存导入到本地音乐库的歌曲
+    suspend fun saveImportedSongs(songs: List<Song>) {
+        val array = JSONArray()
+        songs.forEach { song ->
+            val obj = JSONObject()
+            obj.put("id", song.id)
+            obj.put("title", song.title)
+            obj.put("artist", song.artist)
+            obj.put("path", song.path)
+            obj.put("duration", song.duration)
+            array.put(obj)
+        }
+        context.dataStore.edit { prefs ->
+            prefs[IMPORTED_SONGS_JSON] = array.toString()
+        }
+    }
+
+    // 🚀 返回 null 表示还没有导入过，返回空列表表示导入过但为空
+    suspend fun getImportedSongs(): List<Song>? {
+        val jsonStr = context.dataStore.data.map { it[IMPORTED_SONGS_JSON] }.first() ?: return null
+        return parseSongs(jsonStr)
+    }
+
+    private fun parseSongs(jsonStr: String): List<Song> {
+        val songs = mutableListOf<Song>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                songs.add(
+                    Song(
+                        id = obj.optLong("id", 0L),
+                        title = obj.optString("title", "未知歌曲"),
+                        artist = obj.optString("artist", "未知歌手"),
+                        path = obj.optString("path", ""),
+                        duration = obj.optLong("duration", 30000L)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return songs
     }
 }
