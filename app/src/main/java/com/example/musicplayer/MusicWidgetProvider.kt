@@ -47,12 +47,12 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
             }
 
-            // 🚀 歌名和整个组件空白区域：打开 App 主页（不管 App 在不在后台）
+            // 🚀 点歌名/空白区域：模拟桌面点击 App 图标
+            // 后台还在任务栈 → 恢复到之前页面；任务被划掉 → 启动 MainActivity
             val openAppPendingIntent = getOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(R.id.widgetRoot, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.tvWidgetSong, openAppPendingIntent)
 
-            // 🚀 控制按钮单独处理，不触发打开 App
             views.setOnClickPendingIntent(
                 R.id.btnWidgetPlayPause,
                 getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1)
@@ -70,11 +70,17 @@ class MusicWidgetProvider : AppWidgetProvider() {
         }
 
         private fun getOpenAppPendingIntent(context: Context): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
+            // 获取系统标准的启动 Intent（等价于点击桌面 App 图标）
+            val intent = context.packageManager
+                .getLaunchIntentForPackage(context.packageName)
+                ?.apply {
+                    // 保留已有任务栈；如果任务不存在则启动 MainActivity
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+                ?: Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
             return PendingIntent.getActivity(
                 context,
                 100,
