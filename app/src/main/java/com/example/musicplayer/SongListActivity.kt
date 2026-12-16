@@ -305,9 +305,7 @@ class SongListActivity : AppCompatActivity() {
         updateBottomBarUI()
     }
 
-    // 🚀 从本地音乐库删除歌曲
     private fun deleteImportedSong(song: Song) {
-        // 如果播放队列里有这首歌，也同步移除
         mediaController?.let { controller ->
             for (i in 0 until controller.mediaItemCount) {
                 val uriStr = controller.getMediaItemAt(i).localConfiguration?.uri?.toString()
@@ -538,7 +536,8 @@ class SongAdapter(
     private var songs: List<Song>,
     private val onItemClick: (Song) -> Unit,
     private val onPlayIconClick: (Song) -> Unit,
-    private val onDeleteClick: ((Song, Int) -> Unit)? = null
+    private val onDeleteClick: ((Song, Int) -> Unit)? = null,
+    private val onAddClick: ((Song, Int) -> Unit)? = null
 ) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
 
     private var currentPlayingPath: String? = null
@@ -561,6 +560,7 @@ class SongAdapter(
         val duration: TextView = view.findViewById(R.id.tvSongDuration)
         val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
         val deleteIcon: ImageView = view.findViewById(R.id.ivDeleteSong)
+        val addIcon: ImageView = view.findViewById(R.id.ivAddSong)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
@@ -593,7 +593,6 @@ class SongAdapter(
         holder.playIcon.setOnClickListener { onPlayIconClick(song) }
         holder.itemView.setOnClickListener { onItemClick(song) }
 
-        // 🚀 删除按钮显示与点击
         if (onDeleteClick != null) {
             holder.deleteIcon.visibility = View.VISIBLE
             holder.deleteIcon.setOnClickListener {
@@ -601,6 +600,15 @@ class SongAdapter(
             }
         } else {
             holder.deleteIcon.visibility = View.GONE
+        }
+
+        if (onAddClick != null) {
+            holder.addIcon.visibility = View.VISIBLE
+            holder.addIcon.setOnClickListener {
+                onAddClick.invoke(song, position)
+            }
+        } else {
+            holder.addIcon.visibility = View.GONE
         }
     }
 
@@ -627,6 +635,7 @@ class ImportAdapter(
         val cbSelect: CheckBox = view.findViewById(R.id.cbSelect)
         val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
         val deleteIcon: ImageView = view.findViewById(R.id.ivDeleteSong)
+        val addIcon: ImageView = view.findViewById(R.id.ivAddSong)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImportViewHolder {
@@ -645,6 +654,7 @@ class ImportAdapter(
 
         holder.playIcon.visibility = View.GONE
         holder.deleteIcon.visibility = View.GONE
+        holder.addIcon.visibility = View.GONE
         holder.cbSelect.visibility = View.VISIBLE
 
         holder.cbSelect.setOnCheckedChangeListener(null)

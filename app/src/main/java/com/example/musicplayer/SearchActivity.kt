@@ -29,6 +29,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -229,7 +230,7 @@ class SearchActivity : AppCompatActivity() {
                     songList.addAll(state.songs)
 
                     recyclerView.adapter = SongAdapter(
-                        songs = songList,
+                        songs = songList.toList(),
                         onItemClick = { clickedSong ->
                             val intent = Intent(this, PlayerDetailActivity::class.java)
                             intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
@@ -239,6 +240,9 @@ class SearchActivity : AppCompatActivity() {
                         },
                         onPlayIconClick = { clickedSong ->
                             handlePlayIconClick(clickedSong)
+                        },
+                        onAddClick = { song, _ ->
+                            addOnlineSongToLocal(song)
                         }
                     )
                     updateBottomBarUI()
@@ -247,6 +251,30 @@ class SearchActivity : AppCompatActivity() {
                     progressBar.visibility = View.GONE
                     tvEmpty.text = state.message
                     tvEmpty.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    // 🚀 把搜索到的在线歌曲追加到本地音乐库
+    private fun addOnlineSongToLocal(song: Song) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val prefs = PrefsManager(this@SearchActivity)
+            val existing = prefs.getImportedSongs() ?: emptyList()
+            val already = existing.any { it.path == song.path }
+
+            if (already) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@SearchActivity, "已在本地音乐库中", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                prefs.addImportedSongs(listOf(song))
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@SearchActivity,
+                        "已添加到本地音乐库：${song.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }

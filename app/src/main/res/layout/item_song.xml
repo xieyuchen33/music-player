@@ -66,7 +66,7 @@
         android:textColor="#999999"
         android:textSize="12sp" />
 
-    <!-- 🚀 删除图标 -->
+    <!-- 删除图标 -->
     <ImageView
         android:id="@+id/ivDeleteSong"
         android:layout_width="30dp"
@@ -78,5 +78,18 @@
         android:src="@android:drawable/ic_menu_delete"
         android:visibility="gone"
         app:tint="#E53935" />
+
+    <!-- 🚀 添加到本地音乐库图标 -->
+    <ImageView
+        android:id="@+id/ivAddSong"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_marginStart="8dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="添加到本地音乐库"
+        android:padding="4dp"
+        android:src="@android:drawable/ic_input_add"
+        android:visibility="gone"
+        app:tint="#673AB7" />
 
 </LinearLayout>
