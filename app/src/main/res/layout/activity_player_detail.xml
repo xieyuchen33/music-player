@@ -7,6 +7,20 @@
     android:background="#F5F5F5"
     tools:context=".PlayerDetailActivity">
 
+    <!-- 🚀 右上角：播放列表入口 -->
+    <ImageButton
+        android:id="@+id/btnDetailQueue"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="16dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="播放列表"
+        android:src="@android:drawable/ic_menu_sort_by_size"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:tint="#333333" />
+
     <TextView
         android:id="@+id/tvDetailTitle"
         android:layout_width="wrap_content"
@@ -33,7 +47,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/tvDetailTitle" />
 
-    <!-- 播放控制组 -->
     <LinearLayout
         android:id="@+id/controlLayout"
         android:layout_width="wrap_content"
@@ -72,7 +85,6 @@
             app:tint="#333333" />
     </LinearLayout>
 
-    <!-- 进度条与时间 -->
     <LinearLayout
         android:id="@+id/seekLayout"
         android:layout_width="match_parent"
@@ -112,7 +124,6 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 🚀 播放模式切换按钮 -->
     <TextView
         android:id="@+id/tvPlayMode"
         android:layout_width="wrap_content"
@@ -121,7 +132,7 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:paddingHorizontal="16dp"
         android:paddingVertical="6dp"
-        android:text="列表循环"
+        android:text="顺序播放"
         android:textColor="#673AB7"
         android:textSize="14sp"
         android:textStyle="bold"
@@ -129,7 +140,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/seekLayout" />
 
-    <!-- 歌词滚动区域 -->
     <ScrollView
         android:id="@+id/scrollLyrics"
         android:layout_width="match_parent"

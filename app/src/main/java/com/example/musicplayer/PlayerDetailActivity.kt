@@ -1,6 +1,7 @@
 package com.example.musicplayer
 
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -37,15 +38,21 @@ class PlayerDetailActivity : AppCompatActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
+    private lateinit var tvTitle: TextView
+    private lateinit var tvArtist: TextView
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnPrevious: ImageButton
     private lateinit var btnNext: ImageButton
+    private lateinit var btnDetailQueue: ImageButton
     private lateinit var seekBar: SeekBar
     private lateinit var tvCurrentTime: TextView
     private lateinit var tvTotalTime: TextView
     private lateinit var tvLyrics: TextView
     private lateinit var scrollLyrics: ScrollView
     private lateinit var tvPlayMode: TextView
+
+    private var songList: List<Song> = emptyList()
+    private var initialIndex = 0
 
     private var currentTitle = ""
     private var currentArtist = ""
@@ -79,17 +86,46 @@ class PlayerDetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player_detail)
 
-        val tvTitle = findViewById<TextView>(R.id.tvDetailTitle)
-        val tvArtist = findViewById<TextView>(R.id.tvDetailArtist)
+        tvTitle = findViewById(R.id.tvDetailTitle)
+        tvArtist = findViewById(R.id.tvDetailArtist)
         btnPlayPause = findViewById(R.id.btnPlayPause)
         btnPrevious = findViewById(R.id.btnPrevious)
         btnNext = findViewById(R.id.btnNext)
+        btnDetailQueue = findViewById(R.id.btnDetailQueue)
         seekBar = findViewById(R.id.seekBar)
         tvCurrentTime = findViewById(R.id.tvCurrentTime)
         tvTotalTime = findViewById(R.id.tvTotalTime)
         tvLyrics = findViewById(R.id.tvLyrics)
         scrollLyrics = findViewById(R.id.scrollLyrics)
         tvPlayMode = findViewById(R.id.tvPlayMode)
+
+        val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra("SONG_LIST", Song::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra("SONG_LIST")
+        }
+        initialIndex = intent.getIntExtra("SONG_INDEX", 0)
+
+        if (list != null && list.isNotEmpty() && initialIndex in list.indices) {
+            songList = list
+            val targetSong = songList[initialIndex]
+            currentTitle = targetSong.title
+            currentArtist = targetSong.artist
+            currentPath = targetSong.path
+            tvTitle.text = targetSong.title
+            tvArtist.text = targetSong.artist
+            loadLyrics(targetSong.title, targetSong.artist, targetSong.path)
+        } else {
+            Toast.makeText(this, "获取歌曲信息失败", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        // 🚀 右上角播放列表入口
+        btnDetailQueue.setOnClickListener {
+            startActivity(Intent(this, QueueActivity::class.java))
+        }
 
         tvLyrics.setOnClickListener {
             if (currentTitle.isNotEmpty()) {
@@ -98,21 +134,18 @@ class PlayerDetailActivity : AppCompatActivity() {
             }
         }
 
-        // 🚀 顺序播放 -> 单曲循环 -> 随机播放 -> 顺序播放
+        // 顺序播放 -> 单曲循环 -> 随机播放 -> 顺序播放
         tvPlayMode.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             when {
-                // 随机播放 -> 顺序播放（列表播放，播完回第一首）
                 controller.shuffleModeEnabled -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
-                // 单曲循环 -> 随机播放
                 controller.repeatMode == Player.REPEAT_MODE_ONE -> {
                     controller.shuffleModeEnabled = true
                     controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
-                // 顺序播放 -> 单曲循环
                 else -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ONE
@@ -121,146 +154,159 @@ class PlayerDetailActivity : AppCompatActivity() {
             updatePlayModeUI(controller)
         }
 
-        val songList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra("SONG_LIST", Song::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableArrayListExtra("SONG_LIST")
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) tvCurrentTime.text = formatTime(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = true
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = false
+                val controller = mediaController ?: return
+                seekBar?.let { controller.seekTo(it.progress.toLong()) }
+            }
+        })
+
+        btnPlayPause.setOnClickListener {
+            val controller = mediaController ?: return@setOnClickListener
+            if (controller.isPlaying) controller.pause() else controller.play()
         }
-        val currentIndex = intent.getIntExtra("SONG_INDEX", 0)
 
-        if (songList != null && songList.isNotEmpty() && currentIndex in songList.indices) {
-            val targetSong = songList[currentIndex]
-            currentTitle = targetSong.title
-            currentArtist = targetSong.artist
-            currentPath = targetSong.path
+        btnPrevious.setOnClickListener {
+            val controller = mediaController ?: return@setOnClickListener
+            if (controller.hasPreviousMediaItem()) {
+                controller.seekToPreviousMediaItem()
+            } else {
+                Toast.makeText(this, "已经是第一首了", Toast.LENGTH_SHORT).show()
+            }
+        }
 
-            tvTitle.text = targetSong.title
-            tvArtist.text = targetSong.artist
-            loadLyrics(targetSong.title, targetSong.artist, targetSong.path)
+        btnNext.setOnClickListener {
+            val controller = mediaController ?: return@setOnClickListener
+            if (controller.hasNextMediaItem()) {
+                controller.seekToNextMediaItem()
+            } else {
+                Toast.makeText(this, "已经是最后一首了", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
-            val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-            controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
+    override fun onStart() {
+        super.onStart()
+        connectMediaController()
+    }
 
-            controllerFuture?.addListener({
-                val controller = controllerFuture?.get()
-                mediaController = controller
-                if (controller == null) return@addListener
+    override fun onStop() {
+        super.onStop()
+        handler.removeCallbacks(updateProgressRunnable)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        mediaController = null
 
-                updatePlayModeUI(controller)
+        val controllerPath = currentPath
+        if (controllerPath.isNotEmpty()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                PrefsManager(this@PlayerDetailActivity).saveProgress(
+                    controllerPath,
+                    mediaController?.currentPosition ?: 0L
+                )
+            }
+        }
+    }
 
-                val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
-                val isSameSong = !currentUri.isNullOrEmpty() &&
-                        currentUri == targetSong.path &&
-                        controller.mediaItemCount > 0
+    private fun connectMediaController() {
+        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
 
-                if (isSameSong) {
-                    tvTitle.text = controller.currentMediaItem?.mediaMetadata?.title?.toString() ?: targetSong.title
-                    tvArtist.text = controller.currentMediaItem?.mediaMetadata?.artist?.toString() ?: targetSong.artist
+        controllerFuture?.addListener({
+            val controller = controllerFuture?.get()
+            mediaController = controller
+            if (controller == null) return@addListener
+
+            updatePlayModeUI(controller)
+
+            val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
+            val hasPlayback = controller.mediaItemCount > 0 && !currentUri.isNullOrEmpty()
+
+            if (hasPlayback) {
+                // 播放器已有队列：直接同步当前播放项，不重置进度
+                syncFromController(controller)
+            } else {
+                // 播放器为空：用传入的歌单初始化并从目标歌曲播放
+                val mediaItems = songList.map { song ->
+                    val extras = Bundle().apply {
+                        putLong("song_id", song.id)
+                        putLong("song_duration", song.duration)
+                    }
+                    MediaItem.Builder()
+                        .setUri(song.path)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(song.title)
+                                .setArtist(song.artist)
+                                .setExtras(extras)
+                                .build()
+                        ).build()
+                }
+                controller.setMediaItems(mediaItems, initialIndex, 0)
+                controller.prepare()
+                controller.play()
+                syncFromController(controller)
+            }
+
+            controller.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
                     btnPlayPause.setImageResource(
-                        if (controller.isPlaying) android.R.drawable.ic_media_pause
+                        if (isPlaying) android.R.drawable.ic_media_pause
                         else android.R.drawable.ic_media_play
                     )
-                    updateProgressRunnable.run()
-                } else {
-                    val mediaItems = songList.map { song ->
-                        val extras = Bundle().apply {
-                            putLong("song_id", song.id)
-                            putLong("song_duration", song.duration)
-                        }
-                        MediaItem.Builder()
-                            .setUri(song.path)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(song.title)
-                                    .setArtist(song.artist)
-                                    .setExtras(extras)
-                                    .build()
-                            ).build()
-                    }
-
-                    controller.setMediaItems(mediaItems, currentIndex, 0)
-                    controller.prepare()
-                    controller.play()
                 }
 
-                controller.addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        btnPlayPause.setImageResource(
-                            if (isPlaying) android.R.drawable.ic_media_pause
-                            else android.R.drawable.ic_media_play
-                        )
-                    }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    syncFromController(controller)
+                    updateProgressRunnable.run()
+                }
 
-                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val newIndex = controller.currentMediaItemIndex
-                        if (newIndex in songList.indices) {
-                            val newSong = songList[newIndex]
-                            currentTitle = newSong.title
-                            currentArtist = newSong.artist
-                            currentPath = newSong.path
-                            tvTitle.text = newSong.title
-                            tvArtist.text = newSong.artist
-                            loadLyrics(newSong.title, newSong.artist, newSong.path)
-                        }
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) {
                         updateProgressRunnable.run()
                     }
-
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_READY) {
-                            updateProgressRunnable.run()
-                        }
-                    }
-
-                    override fun onRepeatModeChanged(repeatMode: Int) {
-                        updatePlayModeUI(controller)
-                    }
-
-                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                        updatePlayModeUI(controller)
-                    }
-                })
-
-                btnPlayPause.setOnClickListener {
-                    if (controller.isPlaying) controller.pause() else controller.play()
                 }
 
-                btnPrevious.setOnClickListener {
-                    if (controller.hasPreviousMediaItem()) {
-                        controller.seekToPreviousMediaItem()
-                    } else {
-                        Toast.makeText(this, "已经是第一首了", Toast.LENGTH_SHORT).show()
-                    }
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    updatePlayModeUI(controller)
                 }
 
-                btnNext.setOnClickListener {
-                    if (controller.hasNextMediaItem()) {
-                        controller.seekToNextMediaItem()
-                    } else {
-                        Toast.makeText(this, "已经是最后一首了", Toast.LENGTH_SHORT).show()
-                    }
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    updatePlayModeUI(controller)
                 }
+            })
 
-                seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) tvCurrentTime.text = formatTime(progress.toLong())
-                    }
+            handler.removeCallbacks(updateProgressRunnable)
+            handler.post(updateProgressRunnable)
+        }, MoreExecutors.directExecutor())
+    }
 
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                        isUserSeeking = true
-                    }
+    private fun syncFromController(controller: MediaController) {
+        val item = controller.currentMediaItem ?: return
+        val title = item.mediaMetadata.title?.toString() ?: "未知歌曲"
+        val artist = item.mediaMetadata.artist?.toString() ?: "未知歌手"
+        val path = item.localConfiguration?.uri?.toString() ?: ""
 
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                        isUserSeeking = false
-                        seekBar?.let { controller.seekTo(it.progress.toLong()) }
-                    }
-                })
+        tvTitle.text = title
+        tvArtist.text = artist
+        btnPlayPause.setImageResource(
+            if (controller.isPlaying) android.R.drawable.ic_media_pause
+            else android.R.drawable.ic_media_play
+        )
 
-                handler.removeCallbacks(updateProgressRunnable)
-                handler.post(updateProgressRunnable)
-            }, MoreExecutors.directExecutor())
-        } else {
-            Toast.makeText(this, "获取歌曲信息失败", Toast.LENGTH_SHORT).show()
+        if (title != currentTitle || artist != currentArtist || path != currentPath) {
+            currentTitle = title
+            currentArtist = artist
+            currentPath = path
+            loadLyrics(title, artist, path)
         }
     }
 
@@ -298,7 +344,6 @@ class PlayerDetailActivity : AppCompatActivity() {
                 .build()
 
             val clean = cleanSongTitle(title)
-
             val queries = linkedSetOf(
                 "$clean $artist".trim(),
                 clean,
@@ -377,24 +422,6 @@ class PlayerDetailActivity : AppCompatActivity() {
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
         return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        handler.removeCallbacks(updateProgressRunnable)
-
-        mediaController?.let { controller ->
-            val currentSongPath = controller.currentMediaItem?.localConfiguration?.uri?.toString()
-            val currentPosition = controller.currentPosition
-            if (currentSongPath != null) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    PrefsManager(this@PlayerDetailActivity).saveProgress(currentSongPath, currentPosition)
-                }
-            }
-        }
-
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        mediaController = null
     }
 
     override fun onDestroy() {
