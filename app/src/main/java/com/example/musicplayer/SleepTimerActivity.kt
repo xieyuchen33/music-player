@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -31,20 +32,21 @@ class SleepTimerActivity : AppCompatActivity() {
         val btnStartTimer = findViewById<Button>(R.id.btnStartTimer)
         val btnCancelTimer = findViewById<Button>(R.id.btnCancelTimer)
 
-        // 连接后台播放服务
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
+            finish()
+        }
+
         val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
         controllerFuture?.addListener({
             mediaController = controllerFuture?.get()
         }, MoreExecutors.directExecutor())
 
-        // 点击开始倒计时
         btnStartTimer.setOnClickListener {
             val inputText = etMinutes.text.toString()
             if (inputText.isNotEmpty()) {
                 val minutes = inputText.toLongOrNull()
                 if (minutes != null && minutes > 0) {
-                    // 将分钟转换为毫秒 (分钟 * 60秒 * 1000毫秒)
                     val millisInFuture = minutes * 60 * 1000L
                     startTimer(millisInFuture)
                 } else {
@@ -55,7 +57,6 @@ class SleepTimerActivity : AppCompatActivity() {
             }
         }
 
-        // 点击取消
         btnCancelTimer.setOnClickListener {
             countDownTimer?.cancel()
             tvTimerStatus.text = "未设置定时"

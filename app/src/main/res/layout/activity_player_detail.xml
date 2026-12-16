@@ -4,10 +4,9 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5"
+    android:background="#F2F4F7"
     tools:context=".PlayerDetailActivity">
 
-    <!-- 🚀 右上角：播放列表入口 -->
     <ImageButton
         android:id="@+id/btnDetailQueue"
         android:layout_width="48dp"
@@ -21,19 +20,33 @@
         app:layout_constraintTop_toTopOf="parent"
         app:tint="#333333" />
 
+    <!-- 🚀 圆形封面占位 -->
+    <ImageView
+        android:id="@+id/ivDetailCover"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_marginTop="40dp"
+        android:background="@drawable/bg_cover_placeholder"
+        android:contentDescription="歌曲封面"
+        android:padding="24dp"
+        android:src="@drawable/ic_music_note"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <TextView
         android:id="@+id/tvDetailTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="72dp"
+        android:layout_marginTop="20dp"
         android:gravity="center"
         android:text="歌曲名"
-        android:textColor="#333333"
+        android:textColor="#222222"
         android:textSize="24sp"
         android:textStyle="bold"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toBottomOf="@+id/ivDetailCover" />
 
     <TextView
         android:id="@+id/tvDetailArtist"
@@ -51,7 +64,7 @@
         android:id="@+id/controlLayout"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
+        android:layout_marginTop="24dp"
         android:gravity="center"
         android:orientation="horizontal"
         app:layout_constraintEnd_toEndOf="parent"
@@ -74,7 +87,7 @@
             android:layout_marginEnd="16dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_play"
-            app:tint="#333333" />
+            app:tint="#673AB7" />
 
         <ImageButton
             android:id="@+id/btnNext"
@@ -89,7 +102,7 @@
         android:id="@+id/seekLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="16dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="24dp"
@@ -112,7 +125,9 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:max="100"
-            android:progress="0" />
+            android:progress="0"
+            android:progressTint="#673AB7"
+            android:thumbTint="#673AB7" />
 
         <TextView
             android:id="@+id/tvTotalTime"
@@ -124,12 +139,16 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <!-- 🚀 播放模式：图标 + 文字 -->
     <TextView
         android:id="@+id/tvPlayMode"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="@drawable/bg_mode_pill"
+        android:drawableStart="@drawable/ic_mode_order"
+        android:drawablePadding="6dp"
+        android:gravity="center_vertical"
         android:paddingHorizontal="16dp"
         android:paddingVertical="6dp"
         android:text="顺序播放"
@@ -144,7 +163,7 @@
         android:id="@+id/scrollLyrics"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
         android:layout_marginBottom="16dp"
         android:fillViewport="true"
         android:paddingHorizontal="24dp"

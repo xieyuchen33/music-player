@@ -41,12 +41,23 @@ class MusicWidgetProvider : AppWidgetProvider() {
 
             views.setTextViewText(R.id.tvWidgetSong, songTitle.ifBlank { "点击控制音乐" })
 
-            // 🚀 使用纯白系统媒体图标，避免 Emoji 橙色底
             if (isPlaying) {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_pause)
             } else {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
             }
+
+            // 🚀 点小组件空白区域，打开 App 主页
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openAppPendingIntent = PendingIntent.getActivity(
+                context,
+                100,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widgetRoot, openAppPendingIntent)
 
             views.setOnClickPendingIntent(
                 R.id.btnWidgetPlayPause,

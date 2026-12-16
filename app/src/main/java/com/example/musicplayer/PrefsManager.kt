@@ -18,9 +18,9 @@ class PrefsManager(private val context: Context) {
         val LAST_POSITION = stringPreferencesKey("last_position")
         val LAST_QUEUE_JSON = stringPreferencesKey("last_queue_json")
         val LAST_INDEX = stringPreferencesKey("last_index")
+        val SEARCH_HISTORY = stringPreferencesKey("search_history")
     }
 
-    // 保存完整播放状态：队列、当前索引、播放位置
     suspend fun savePlaybackState(queue: List<Song>, currentIndex: Int, positionMs: Long) {
         val array = JSONArray()
         queue.forEach { song ->
@@ -43,7 +43,6 @@ class PrefsManager(private val context: Context) {
         }
     }
 
-    // 兼容旧调用：只更新进度和路径，不覆盖队列
     suspend fun saveProgress(songPath: String, position: Long) {
         context.dataStore.edit { prefs ->
             prefs[LAST_SONG_PATH] = songPath
@@ -88,5 +87,37 @@ class PrefsManager(private val context: Context) {
             e.printStackTrace()
         }
         return songs
+    }
+
+    // 🚀 搜索历史
+    suspend fun saveSearchKeyword(keyword: String) {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return
+
+        val history = getSearchHistory().toMutableList()
+        history.remove(kw)
+        history.add(0, kw)
+        val trimmed = history.take(8)
+
+        val array = JSONArray()
+        trimmed.forEach { array.put(it) }
+
+        context.dataStore.edit { prefs ->
+            prefs[SEARCH_HISTORY] = array.toString()
+        }
+    }
+
+    suspend fun getSearchHistory(): List<String> {
+        val jsonStr = context.dataStore.data.map { it[SEARCH_HISTORY] }.first() ?: return emptyList()
+        val result = mutableListOf<String>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                result.add(array.optString(i))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return result
     }
 }

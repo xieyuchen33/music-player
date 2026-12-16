@@ -5,17 +5,22 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -24,9 +29,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SearchActivity : AppCompatActivity() {
 
@@ -35,6 +40,8 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var tvEmpty: TextView
     private lateinit var etSearch: EditText
     private lateinit var btnSearch: Button
+    private lateinit var scrollHistory: HorizontalScrollView
+    private lateinit var llHistory: LinearLayout
 
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
@@ -65,6 +72,8 @@ class SearchActivity : AppCompatActivity() {
         tvEmpty = findViewById(R.id.tvEmpty)
         etSearch = findViewById(R.id.etSearch)
         btnSearch = findViewById(R.id.btnSearch)
+        scrollHistory = findViewById(R.id.scrollHistory)
+        llHistory = findViewById(R.id.llHistory)
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
         pbBottomProgress = findViewById(R.id.pbBottomProgress)
@@ -76,12 +85,16 @@ class SearchActivity : AppCompatActivity() {
         }
 
         btnSearch.setOnClickListener {
-            val keyword = etSearch.text.toString().trim()
-            if (keyword.isNotEmpty()) {
-                viewModel.searchOnlineMusic(keyword)
-                Toast.makeText(this, "正在搜索: $keyword", Toast.LENGTH_SHORT).show()
+            doSearch()
+        }
+
+        // 🚀 软键盘回车直接搜索
+        etSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                doSearch()
+                true
             } else {
-                Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
+                false
             }
         }
 
@@ -150,6 +163,60 @@ class SearchActivity : AppCompatActivity() {
         })
 
         observeViewModel()
+        loadSearchHistory()
+    }
+
+    private fun doSearch() {
+        val keyword = etSearch.text.toString().trim()
+        if (keyword.isNotEmpty()) {
+            viewModel.searchOnlineMusic(keyword)
+            Toast.makeText(this, "正在搜索: $keyword", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch(Dispatchers.IO) {
+                PrefsManager(this@SearchActivity).saveSearchKeyword(keyword)
+                withContext(Dispatchers.Main) {
+                    loadSearchHistory()
+                }
+            }
+        } else {
+            Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun loadSearchHistory() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val history = PrefsManager(this@SearchActivity).getSearchHistory()
+            withContext(Dispatchers.Main) {
+                llHistory.removeAllViews()
+                if (history.isEmpty()) {
+                    scrollHistory.visibility = View.GONE
+                    return@withContext
+                }
+                scrollHistory.visibility = View.VISIBLE
+
+                history.forEach { keyword ->
+                    val chip = TextView(this@SearchActivity).apply {
+                        text = keyword
+                        textSize = 13f
+                        setTextColor(android.graphics.Color.parseColor("#673AB7"))
+                        setBackgroundResource(R.drawable.bg_mode_pill)
+                        setPadding(28, 14, 28, 14)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            marginEnd = 16
+                        }
+                        setOnClickListener {
+                            etSearch.setText(keyword)
+                            etSearch.setSelection(keyword.length)
+                            doSearch()
+                        }
+                    }
+                    llHistory.addView(chip)
+                }
+            }
+        }
     }
 
     private fun observeViewModel() {

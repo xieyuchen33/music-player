@@ -122,7 +122,6 @@ class PlayerDetailActivity : AppCompatActivity() {
             return
         }
 
-        // 🚀 右上角播放列表入口
         btnDetailQueue.setOnClickListener {
             startActivity(Intent(this, QueueActivity::class.java))
         }
@@ -202,16 +201,18 @@ class PlayerDetailActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(updateProgressRunnable)
+
+        // 🚀 先取位置和路径，再释放 controller，避免保存成 0
+        val controller = mediaController
+        val currentSongPath = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: currentPath
+        val currentPosition = controller?.currentPosition ?: 0L
+
         controllerFuture?.let { MediaController.releaseFuture(it) }
         mediaController = null
 
-        val controllerPath = currentPath
-        if (controllerPath.isNotEmpty()) {
+        if (currentSongPath.isNotEmpty()) {
             CoroutineScope(Dispatchers.IO).launch {
-                PrefsManager(this@PlayerDetailActivity).saveProgress(
-                    controllerPath,
-                    mediaController?.currentPosition ?: 0L
-                )
+                PrefsManager(this@PlayerDetailActivity).saveProgress(currentSongPath, currentPosition)
             }
         }
     }
@@ -231,10 +232,8 @@ class PlayerDetailActivity : AppCompatActivity() {
             val hasPlayback = controller.mediaItemCount > 0 && !currentUri.isNullOrEmpty()
 
             if (hasPlayback) {
-                // 播放器已有队列：直接同步当前播放项，不重置进度
                 syncFromController(controller)
             } else {
-                // 播放器为空：用传入的歌单初始化并从目标歌曲播放
                 val mediaItems = songList.map { song ->
                     val extras = Bundle().apply {
                         putLong("song_id", song.id)
@@ -311,12 +310,24 @@ class PlayerDetailActivity : AppCompatActivity() {
     }
 
     private fun updatePlayModeUI(controller: MediaController) {
-        val text = when {
-            controller.shuffleModeEnabled -> "随机播放"
-            controller.repeatMode == Player.REPEAT_MODE_ONE -> "单曲循环"
-            else -> "顺序播放"
+        val text: String
+        val iconRes: Int
+        when {
+            controller.shuffleModeEnabled -> {
+                text = "随机播放"
+                iconRes = R.drawable.ic_mode_shuffle
+            }
+            controller.repeatMode == Player.REPEAT_MODE_ONE -> {
+                text = "单曲循环"
+                iconRes = R.drawable.ic_mode_one
+            }
+            else -> {
+                text = "顺序播放"
+                iconRes = R.drawable.ic_mode_order
+            }
         }
         tvPlayMode.text = text
+        tvPlayMode.setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0)
     }
 
     private fun loadLyrics(title: String, artist: String, path: String) {

@@ -93,7 +93,6 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        // 🚀 返回主页
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
             finish()
         }
@@ -303,31 +302,7 @@ class SongListActivity : AppCompatActivity() {
 
             updateBottomBarUI()
             startProgressUpdates()
-            restorePlaybackIfNeeded()
         }, MoreExecutors.directExecutor())
-    }
-
-    private fun restorePlaybackIfNeeded() {
-        val controller = mediaController ?: return
-        if (controller.mediaItemCount > 0) return
-
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefs = PrefsManager(this@SongListActivity)
-            val queue = prefs.getSavedQueue()
-            if (queue.isEmpty()) return@launch
-
-            val savedIndex = prefs.getSavedIndex().coerceIn(0, queue.size - 1)
-            val savedPosition = prefs.getSavedPosition()
-
-            withContext(Dispatchers.Main) {
-                val items = buildMediaItems(queue)
-                controller.setMediaItems(items, savedIndex, savedPosition)
-                controller.prepare()
-                updateBottomBarUI()
-                updateBottomProgress()
-                Toast.makeText(this@SongListActivity, "已恢复上次播放队列与进度", Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     private fun startProgressUpdates() {
@@ -385,14 +360,20 @@ class SongListActivity : AppCompatActivity() {
     }
 }
 
+// 🚀 统一卡片 Adapter：当前播放高亮、图标同步
 class SongAdapter(
-    private val songs: List<Song>,
+    private var songs: List<Song>,
     private val onItemClick: (Song) -> Unit,
     private val onPlayIconClick: (Song) -> Unit
 ) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
 
     private var currentPlayingPath: String? = null
     private var isPlaying: Boolean = false
+
+    fun submitSongs(newSongs: List<Song>) {
+        songs = newSongs
+        notifyDataSetChanged()
+    }
 
     fun updatePlaybackState(path: String?, playing: Boolean) {
         currentPlayingPath = path
@@ -420,6 +401,14 @@ class SongAdapter(
         holder.duration.text = formatDuration(song.duration)
 
         val isCurrent = !currentPlayingPath.isNullOrEmpty() && currentPlayingPath == song.path
+        if (isCurrent) {
+            holder.itemView.setBackgroundResource(R.drawable.bg_card_active)
+            holder.title.setTextColor(android.graphics.Color.parseColor("#673AB7"))
+        } else {
+            holder.itemView.setBackgroundResource(R.drawable.bg_card)
+            holder.title.setTextColor(android.graphics.Color.parseColor("#222222"))
+        }
+
         if (isCurrent && isPlaying) {
             holder.playIcon.setImageResource(android.R.drawable.ic_media_pause)
         } else {

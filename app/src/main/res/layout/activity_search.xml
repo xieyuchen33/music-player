@@ -12,6 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="#FFFFFF"
+        android:elevation="2dp"
         android:orientation="vertical"
         app:layout_constraintTop_toTopOf="parent">
 
@@ -58,8 +59,9 @@
                 android:layout_width="0dp"
                 android:layout_height="40dp"
                 android:layout_weight="1"
-                android:background="#F2F4F7"
+                android:background="@drawable/bg_search_input"
                 android:hint="输入歌名或歌手，在线搜索..."
+                android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:maxLines="1"
                 android:paddingHorizontal="12dp"
@@ -70,8 +72,27 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginStart="8dp"
-                android:text="搜索" />
+                android:backgroundTint="#673AB7"
+                android:text="搜索"
+                android:textColor="#FFFFFF" />
         </LinearLayout>
+
+        <!-- 🚀 搜索历史 -->
+        <HorizontalScrollView
+            android:id="@+id/scrollHistory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/llHistory"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
