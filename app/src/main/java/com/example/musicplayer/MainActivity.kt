@@ -18,10 +18,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -68,7 +73,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
-        // 🚀 主页右上角睡眠定时图标
         findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
@@ -186,7 +190,49 @@ class MainActivity : AppCompatActivity() {
 
             updateBottomBarUI()
             startProgressUpdates()
+            restorePlaybackIfNeeded()
         }, MoreExecutors.directExecutor())
+    }
+
+    // 🚀 兜底恢复：如果服务里队列为空，从 DataStore 恢复上次队列与进度
+    private fun restorePlaybackIfNeeded() {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount > 0) return
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val prefs = PrefsManager(this@MainActivity)
+            val queue = prefs.getSavedQueue()
+            if (queue.isEmpty()) return@launch
+
+            val savedIndex = prefs.getSavedIndex().coerceIn(0, queue.size - 1)
+            val savedPosition = prefs.getSavedPosition().coerceAtLeast(0L)
+
+            val items = queue.map { song ->
+                val extras = Bundle().apply {
+                    putLong("song_id", song.id)
+                    putLong("song_duration", song.duration)
+                }
+                MediaItem.Builder()
+                    .setUri(song.path)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(song.title)
+                            .setArtist(song.artist)
+                            .setExtras(extras)
+                            .build()
+                    ).build()
+            }
+
+            withContext(Dispatchers.Main) {
+                if (controller.mediaItemCount == 0) {
+                    controller.setMediaItems(items, savedIndex, savedPosition)
+                    controller.prepare()
+                    updateBottomBarUI()
+                    updateBottomProgress()
+                    startProgressUpdates()
+                }
+            }
+        }
     }
 
     private fun startProgressUpdates() {
