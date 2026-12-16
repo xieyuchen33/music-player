@@ -47,18 +47,12 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
             }
 
-            // 🚀 点小组件空白区域，打开 App 主页
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val openAppPendingIntent = PendingIntent.getActivity(
-                context,
-                100,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            // 🚀 歌名和整个组件空白区域：打开 App 主页（不管 App 在不在后台）
+            val openAppPendingIntent = getOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(R.id.widgetRoot, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.tvWidgetSong, openAppPendingIntent)
 
+            // 🚀 控制按钮单独处理，不触发打开 App
             views.setOnClickPendingIntent(
                 R.id.btnWidgetPlayPause,
                 getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1)
@@ -73,6 +67,20 @@ class MusicWidgetProvider : AppWidgetProvider() {
             )
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+
+        private fun getOpenAppPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            return PendingIntent.getActivity(
+                context,
+                100,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
 
         private fun getPendingIntent(context: Context, actionStr: String, requestCode: Int): PendingIntent {
