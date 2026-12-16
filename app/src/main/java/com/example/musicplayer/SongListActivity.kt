@@ -227,9 +227,7 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun checkPermissionAndLoad() {
-        // 进入页面只加载已导入歌单，不自动扫描
         loadImportedAndShow()
-
         if (!hasAudioPermission()) {
             requestPermissionLauncher.launch(audioPermission())
         }
@@ -245,7 +243,6 @@ class SongListActivity : AppCompatActivity() {
 
                 is SongListViewModel.UiState.Success -> {
                     progressBar.visibility = View.GONE
-
                     allScannedSongs.clear()
                     allScannedSongs.addAll(state.songs)
 
@@ -290,7 +287,7 @@ class SongListActivity : AppCompatActivity() {
 
         tvEmpty.visibility = View.GONE
         recyclerView.adapter = SongAdapter(
-            songs = songList,
+            songs = songList.toList(),
             onItemClick = { clickedSong ->
                 val intent = Intent(this, PlayerDetailActivity::class.java)
                 intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
@@ -300,9 +297,42 @@ class SongListActivity : AppCompatActivity() {
             },
             onPlayIconClick = { clickedSong ->
                 handlePlayIconClick(clickedSong)
+            },
+            onDeleteClick = { song, _ ->
+                deleteImportedSong(song)
             }
         )
         updateBottomBarUI()
+    }
+
+    // 🚀 从本地音乐库删除歌曲
+    private fun deleteImportedSong(song: Song) {
+        // 如果播放队列里有这首歌，也同步移除
+        mediaController?.let { controller ->
+            for (i in 0 until controller.mediaItemCount) {
+                val uriStr = controller.getMediaItemAt(i).localConfiguration?.uri?.toString()
+                if (uriStr == song.path) {
+                    controller.removeMediaItem(i)
+                    break
+                }
+            }
+        }
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val prefs = PrefsManager(this@SongListActivity)
+            val existing = prefs.getImportedSongs() ?: emptyList()
+            val remaining = existing.filter { it.path != song.path }
+            prefs.saveImportedSongs(remaining)
+
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@SongListActivity,
+                    "已从本地音乐库移除：${song.title}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadImportedAndShow()
+            }
+        }
     }
 
     private fun enterImportMode() {
@@ -356,7 +386,6 @@ class SongListActivity : AppCompatActivity() {
 
         CoroutineScope(Dispatchers.IO).launch {
             val prefs = PrefsManager(this@SongListActivity)
-            // 🚀 追加合并，不覆盖旧歌
             prefs.addImportedSongs(selectedSongs)
 
             withContext(Dispatchers.Main) {
@@ -508,14 +537,15 @@ class SongListActivity : AppCompatActivity() {
 class SongAdapter(
     private var songs: List<Song>,
     private val onItemClick: (Song) -> Unit,
-    private val onPlayIconClick: (Song) -> Unit
+    private val onPlayIconClick: (Song) -> Unit,
+    private val onDeleteClick: ((Song, Int) -> Unit)? = null
 ) : RecyclerView.Adapter<SongAdapter.SongViewHolder>() {
 
     private var currentPlayingPath: String? = null
     private var isPlaying: Boolean = false
 
     fun submitSongs(newSongs: List<Song>) {
-        songs = newSongs
+        songs = newSongs.toList()
         notifyDataSetChanged()
     }
 
@@ -530,6 +560,7 @@ class SongAdapter(
         val artist: TextView = view.findViewById(R.id.tvSongArtist)
         val duration: TextView = view.findViewById(R.id.tvSongDuration)
         val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
+        val deleteIcon: ImageView = view.findViewById(R.id.ivDeleteSong)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongViewHolder {
@@ -561,6 +592,16 @@ class SongAdapter(
 
         holder.playIcon.setOnClickListener { onPlayIconClick(song) }
         holder.itemView.setOnClickListener { onItemClick(song) }
+
+        // 🚀 删除按钮显示与点击
+        if (onDeleteClick != null) {
+            holder.deleteIcon.visibility = View.VISIBLE
+            holder.deleteIcon.setOnClickListener {
+                onDeleteClick.invoke(song, position)
+            }
+        } else {
+            holder.deleteIcon.visibility = View.GONE
+        }
     }
 
     override fun getItemCount() = songs.size
@@ -585,6 +626,7 @@ class ImportAdapter(
         val duration: TextView = view.findViewById(R.id.tvSongDuration)
         val cbSelect: CheckBox = view.findViewById(R.id.cbSelect)
         val playIcon: ImageView = view.findViewById(R.id.ivSongPlayIcon)
+        val deleteIcon: ImageView = view.findViewById(R.id.ivDeleteSong)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImportViewHolder {
@@ -602,11 +644,11 @@ class ImportAdapter(
         holder.duration.text = formatDuration(song.duration)
 
         holder.playIcon.visibility = View.GONE
+        holder.deleteIcon.visibility = View.GONE
         holder.cbSelect.visibility = View.VISIBLE
 
         holder.cbSelect.setOnCheckedChangeListener(null)
         if (alreadyImported) {
-            // 🚀 已导入的歌曲默认勾选并锁定，避免误取消/重复
             holder.cbSelect.isChecked = true
             holder.cbSelect.isEnabled = false
             holder.title.setTextColor(android.graphics.Color.parseColor("#999999"))

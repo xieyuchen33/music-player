@@ -3,6 +3,7 @@ package com.example.musicplayer
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -39,7 +40,7 @@ class QueueActivity : AppCompatActivity() {
 
         rvQueue.layoutManager = LinearLayoutManager(this)
         adapter = SongAdapter(
-            songs = queueSongs,
+            songs = emptyList(),
             onItemClick = { clickedSong ->
                 val index = queueSongs.indexOf(clickedSong)
                 val intent = Intent(this, PlayerDetailActivity::class.java)
@@ -48,17 +49,27 @@ class QueueActivity : AppCompatActivity() {
                 startActivity(intent)
             },
             onPlayIconClick = { clickedSong ->
-                val controller = mediaController ?: return@SongAdapter
-                val index = queueSongs.indexOf(clickedSong)
-                if (index < 0) return@SongAdapter
-
-                if (index == controller.currentMediaItemIndex) {
-                    if (controller.isPlaying) controller.pause() else controller.play()
-                } else {
-                    controller.seekToDefaultPosition(index)
-                    controller.play()
+                val controller = mediaController
+                if (controller != null) {
+                    val index = queueSongs.indexOf(clickedSong)
+                    if (index >= 0) {
+                        if (index == controller.currentMediaItemIndex) {
+                            if (controller.isPlaying) controller.pause() else controller.play()
+                        } else {
+                            controller.seekToDefaultPosition(index)
+                            controller.play()
+                        }
+                        refreshQueue(controller)
+                    }
                 }
-                refreshQueue(controller)
+            },
+            onDeleteClick = { _, position ->
+                val controller = mediaController
+                if (controller != null && position in 0 until controller.mediaItemCount) {
+                    controller.removeMediaItem(position)
+                    refreshQueue(controller)
+                    Toast.makeText(this, "已从播放队列移除", Toast.LENGTH_SHORT).show()
+                }
             }
         )
         rvQueue.adapter = adapter
@@ -109,14 +120,14 @@ class QueueActivity : AppCompatActivity() {
         }
 
         if (queueSongs.isEmpty()) {
-            tvQueueEmpty.visibility = android.view.View.VISIBLE
-            rvQueue.visibility = android.view.View.GONE
+            tvQueueEmpty.visibility = View.VISIBLE
+            rvQueue.visibility = View.GONE
         } else {
-            tvQueueEmpty.visibility = android.view.View.GONE
-            rvQueue.visibility = android.view.View.VISIBLE
+            tvQueueEmpty.visibility = View.GONE
+            rvQueue.visibility = View.VISIBLE
         }
 
-        adapter.submitSongs(queueSongs)
+        adapter.submitSongs(queueSongs.toList())
         adapter.updatePlaybackState(
             controller.currentMediaItem?.localConfiguration?.uri?.toString(),
             controller.isPlaying
