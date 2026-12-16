@@ -67,6 +67,11 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
+        // 🚀 主页睡眠定时入口
+        findViewById<View>(R.id.btnSleepTimer).setOnClickListener {
+            startActivity(Intent(this, SleepTimerActivity::class.java))
+        }
+
         btnBottomPlayPause.setOnClickListener {
             if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
         }

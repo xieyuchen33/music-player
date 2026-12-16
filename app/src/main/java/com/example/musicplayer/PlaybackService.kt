@@ -3,6 +3,7 @@ package com.example.musicplayer
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.os.CountDownTimer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -12,13 +13,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 class PlaybackService : MediaSessionService() {
+
     private var mediaSession: MediaSession? = null
+    private var sleepTimer: CountDownTimer? = null
+
+    companion object {
+        @Volatile
+        var sleepTimerEndTime: Long = 0L
+    }
 
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build()
 
-        // 🚀 默认：顺序播放（按列表顺序，最后一首播完回到第一首）
+        // 默认顺序播放：列表顺序，最后一首播完回到第一首
         player.repeatMode = Player.REPEAT_MODE_ALL
         player.shuffleModeEnabled = false
 
@@ -59,14 +67,44 @@ class PlaybackService : MediaSessionService() {
                 }
                 "ACTION_PREV" -> if (player.mediaItemCount > 0) player.seekToPreviousMediaItem()
                 "ACTION_NEXT" -> if (player.mediaItemCount > 0) player.seekToNextMediaItem()
+
+                // 🚀 全局睡眠定时
+                "ACTION_START_SLEEP_TIMER" -> {
+                    val millis = intent.getLongExtra("EXTRA_MILLIS", 0L)
+                    if (millis > 0) startSleepTimer(millis)
+                }
+                "ACTION_CANCEL_SLEEP_TIMER" -> {
+                    cancelSleepTimer()
+                }
             }
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private fun startSleepTimer(durationMs: Long) {
+        sleepTimer?.cancel()
+        sleepTimerEndTime = System.currentTimeMillis() + durationMs
+        sleepTimer = object : CountDownTimer(durationMs, 1000) {
+            override fun onTick(millisUntilFinished: Long) {}
+            override fun onFinish() {
+                sleepTimerEndTime = 0L
+                mediaSession?.player?.pause()
+            }
+        }.start()
+    }
+
+    private fun cancelSleepTimer() {
+        sleepTimer?.cancel()
+        sleepTimer = null
+        sleepTimerEndTime = 0L
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         saveCurrentStateBlocking()
+        sleepTimer?.cancel()
+        sleepTimer = null
+        sleepTimerEndTime = 0L
         mediaSession?.player?.stop()
         mediaSession?.player?.release()
         stopSelf()
@@ -128,6 +166,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         saveCurrentStateBlocking()
+        sleepTimer?.cancel()
+        sleepTimer = null
+        sleepTimerEndTime = 0L
         mediaSession?.run {
             player.release()
             release()
