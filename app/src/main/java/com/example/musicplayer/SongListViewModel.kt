@@ -2,6 +2,9 @@ package com.example.musicplayer
 
 import android.app.Application
 import android.content.ContentResolver
+import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
+import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -9,33 +12,33 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.util.Locale
 
-// 🚀 继承 AndroidViewModel 是为了能拿到 Application 的 Context 去查本地数据库
 class SongListViewModel(application: Application) : AndroidViewModel(application) {
 
-    // 定义 UI 的三种状态封装
     sealed class UiState {
-        object Loading : UiState() // 加载中
-        data class Success(val songs: List<Song>) : UiState() // 成功拿到数据
-        data class Error(val message: String) : UiState() // 失败或为空
+        object Loading : UiState()
+        data class Success(val songs: List<Song>) : UiState()
+        data class Error(val message: String) : UiState()
     }
 
-    // 用 LiveData 把数据传给 Activity
     private val _uiState = MutableLiveData<UiState>()
     val uiState: LiveData<UiState> = _uiState
 
-    // 1. 扫描本地音乐 (移到了 ViewModel 里，永远不会阻塞 UI)
     fun loadLocalMusic() {
         _uiState.value = UiState.Loading
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val songs = scanLocalMusic(getApplication<Application>().contentResolver)
+                val app = getApplication<Application>()
+                val songs = scanLocalMusic(app.contentResolver, app)
                 if (songs.isEmpty()) {
-                    _uiState.postValue(UiState.Error("暂未找到本地音乐"))
+                    _uiState.postValue(
+                        UiState.Error("暂未找到可播放的本地 MP3 音乐\n请确认手机里有 .mp3 文件并允许音频权限")
+                    )
                 } else {
                     _uiState.postValue(UiState.Success(songs))
                 }
@@ -45,7 +48,163 @@ class SongListViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // 2. 联网搜索音乐
+    private fun scanLocalMusic(contentResolver: ContentResolver, app: Application): List<Song> {
+        val resultMap = LinkedHashMap<String, Song>()
+
+        // 1. 先主动扫描常见目录，让新放入的 mp3 进入系统媒体库
+        val commonDirs = listOf(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+            File(Environment.getExternalStorageDirectory(), "Music"),
+            File(Environment.getExternalStorageDirectory(), "Download"),
+            File(Environment.getExternalStorageDirectory(), "netease/cloudmusic/Music"),
+            File(Environment.getExternalStorageDirectory(), "kgmusic/download"),
+            File(Environment.getExternalStorageDirectory(), "MIUI/sound_recorder"),
+            File(Environment.getExternalStorageDirectory(), "Recordings")
+        )
+
+        val pathsToScan = mutableListOf<String>()
+        for (dir in commonDirs) {
+            try {
+                if (dir.exists() && dir.isDirectory) {
+                    dir.walkTopDown().forEach { file ->
+                        if (file.isFile && isSupportedAudioFile(file.name, null)) {
+                            pathsToScan.add(file.absolutePath)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        if (pathsToScan.isNotEmpty()) {
+            try {
+                MediaScannerConnection.scanFile(app, pathsToScan.toTypedArray(), null, null)
+            } catch (_: Exception) {
+            }
+        }
+
+        // 2. 查询 MediaStore 所有音频（不再用 IS_MUSIC != 0 限制）
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.MIME_TYPE
+        )
+
+        val cursor = contentResolver.query(collection, projection, null, null, null)
+        cursor?.use {
+            val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val pathCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val durationCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val nameCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val mimeCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+
+            while (it.moveToNext()) {
+                val path = it.getString(pathCol) ?: ""
+                val displayName = it.getString(nameCol) ?: ""
+                val mime = it.getString(mimeCol) ?: ""
+
+                if (!isSupportedAudioFile(displayName.ifEmpty { path }, mime)) continue
+
+                var duration = it.getLong(durationCol)
+                var title = it.getString(titleCol)?.takeIf { t -> t.isNotBlank() && t != "<unknown>" }
+                    ?: displayName.substringBeforeLast('.')
+                var artist = it.getString(artistCol)?.takeIf { a -> a.isNotBlank() && a != "<unknown>" }
+                    ?: "未知歌手"
+
+                if (duration <= 0 || artist == "未知歌手") {
+                    val meta = readMetadata(path)
+                    if (meta != null) {
+                        if (duration <= 0) duration = meta.duration
+                        if (meta.title.isNotBlank()) title = meta.title
+                        if (meta.artist.isNotBlank()) artist = meta.artist
+                    }
+                }
+
+                val id = it.getLong(idCol)
+                val key = path.ifEmpty { "id:$id" }
+                resultMap[key] = Song(
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    path = path,
+                    duration = if (duration > 0) duration else 0L
+                )
+            }
+        }
+
+        // 3. 常见目录里找到但还没进入 MediaStore 的文件，直接补录
+        for (p in pathsToScan) {
+            if (resultMap.containsKey(p)) continue
+            val file = File(p)
+            val meta = readMetadata(p)
+            resultMap[p] = Song(
+                id = 0L,
+                title = meta?.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
+                artist = meta?.artist?.takeIf { it.isNotBlank() } ?: "未知歌手",
+                path = p,
+                duration = meta?.duration ?: 0L
+            )
+        }
+
+        return resultMap.values.sortedWith(
+            compareBy<Song> { it.title.lowercase(Locale.getDefault()) }
+        )
+    }
+
+    private fun isSupportedAudioFile(name: String, mime: String?): Boolean {
+        val lower = name.lowercase(Locale.getDefault())
+
+        // 排除酷狗/网易云/QQ音乐等加密格式
+        if (lower.endsWith(".kgm") || lower.endsWith(".kgma") ||
+            lower.endsWith(".ncm") || lower.endsWith(".qmc0") ||
+            lower.endsWith(".qmcflac") || lower.endsWith(".qmcogg")
+        ) {
+            return false
+        }
+
+        val isExt = lower.endsWith(".mp3") ||
+                lower.endsWith(".m4a") ||
+                lower.endsWith(".aac") ||
+                lower.endsWith(".wav") ||
+                lower.endsWith(".flac") ||
+                lower.endsWith(".ogg")
+
+        val isMime = mime?.startsWith("audio/") == true
+        return isExt || isMime
+    }
+
+    private data class Meta(val title: String, val artist: String, val duration: Long)
+
+    private fun readMetadata(path: String): Meta? {
+        if (path.isBlank()) return null
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: ""
+            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: ""
+            val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val duration = durationStr?.toLongOrNull() ?: 0L
+            Meta(title, artist, duration)
+        } catch (e: Exception) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // 联网搜索保持原样
     fun searchOnlineMusic(keyword: String) {
         _uiState.value = UiState.Loading
         viewModelScope.launch(Dispatchers.IO) {
@@ -90,43 +249,5 @@ class SongListViewModel(application: Application) : AndroidViewModel(application
                 _uiState.postValue(UiState.Error("网络连接异常"))
             }
         }
-    }
-
-    // 具体的扫描逻辑
-    private fun scanLocalMusic(contentResolver: ContentResolver): List<Song> {
-        val songs = mutableListOf<Song>()
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.DURATION
-        )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-        val cursor = contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection, selection, null, null
-        )
-
-        cursor?.use {
-            val idColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val pathColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-            val durationColumn = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-
-            while (it.moveToNext()) {
-                songs.add(
-                    Song(
-                        id = it.getLong(idColumn),
-                        title = it.getString(titleColumn) ?: "未知歌曲",
-                        artist = it.getString(artistColumn) ?: "未知歌手",
-                        path = it.getString(pathColumn) ?: "",
-                        duration = it.getLong(durationColumn)
-                    )
-                )
-            }
-        }
-        return songs
     }
 }

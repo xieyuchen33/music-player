@@ -56,6 +56,7 @@ class SongListActivity : AppCompatActivity() {
 
     private var importMode = false
     private val selectedPaths = mutableSetOf<String>()
+    private var pendingImportAfterPermission = false
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -74,11 +75,18 @@ class SongListActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         if (isGranted) {
-            viewModel.loadLocalMusic()
+            if (pendingImportAfterPermission) {
+                pendingImportAfterPermission = false
+                enterImportMode()
+                viewModel.loadLocalMusic()
+                Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
+            } else {
+                loadImportedAndShow()
+            }
         } else {
-            tvEmpty.text = "您拒绝了权限，无法读取本地音乐。"
-            tvEmpty.visibility = View.VISIBLE
-            Toast.makeText(this, "权限被拒绝，功能受限", Toast.LENGTH_SHORT).show()
+            pendingImportAfterPermission = false
+            Toast.makeText(this, "权限被拒绝，无法扫描本地音乐", Toast.LENGTH_SHORT).show()
+            loadImportedAndShow()
         }
     }
 
@@ -116,14 +124,18 @@ class SongListActivity : AppCompatActivity() {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
 
-        // 🚀 点击导入：进入导入模式并重新扫描本地音乐
         tvImport.setOnClickListener {
             if (importMode) {
                 exitImportMode()
             } else {
-                enterImportMode()
-                viewModel.loadLocalMusic()
-                Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
+                if (hasAudioPermission()) {
+                    enterImportMode()
+                    viewModel.loadLocalMusic()
+                    Toast.makeText(this, "正在重新扫描本地音乐...", Toast.LENGTH_SHORT).show()
+                } else {
+                    pendingImportAfterPermission = true
+                    requestPermissionLauncher.launch(audioPermission())
+                }
             }
         }
 
@@ -202,6 +214,27 @@ class SongListActivity : AppCompatActivity() {
         })
     }
 
+    private fun audioPermission(): String {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, audioPermission()) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun checkPermissionAndLoad() {
+        // 进入页面只加载已导入歌单，不自动扫描
+        loadImportedAndShow()
+
+        if (!hasAudioPermission()) {
+            requestPermissionLauncher.launch(audioPermission())
+        }
+    }
+
     private fun observeViewModel() {
         viewModel.uiState.observe(this) { state ->
             when (state) {
@@ -209,30 +242,25 @@ class SongListActivity : AppCompatActivity() {
                     progressBar.visibility = View.VISIBLE
                     tvEmpty.visibility = View.GONE
                 }
+
                 is SongListViewModel.UiState.Success -> {
                     progressBar.visibility = View.GONE
-                    tvEmpty.visibility = View.GONE
 
                     allScannedSongs.clear()
                     allScannedSongs.addAll(state.songs)
 
                     if (importMode) {
                         showImportList()
-                    } else {
-                        loadImportedAndShow()
                     }
                 }
+
                 is SongListViewModel.UiState.Error -> {
                     progressBar.visibility = View.GONE
-                    allScannedSongs.clear()
                     if (importMode) {
-                        showImportList()
-                    } else {
-                        songList.clear()
+                        allScannedSongs.clear()
+                        recyclerView.adapter = null
                         tvEmpty.text = state.message
                         tvEmpty.visibility = View.VISIBLE
-                        recyclerView.adapter = null
-                        updateBottomBarUI()
                     }
                 }
             }
@@ -243,8 +271,7 @@ class SongListActivity : AppCompatActivity() {
         CoroutineScope(Dispatchers.IO).launch {
             val imported = PrefsManager(this@SongListActivity).getImportedSongs()
             withContext(Dispatchers.Main) {
-                val toShow = imported ?: allScannedSongs
-                applyDisplayedSongs(toShow)
+                applyDisplayedSongs(imported ?: emptyList())
             }
         }
     }
@@ -254,7 +281,7 @@ class SongListActivity : AppCompatActivity() {
         songList.addAll(list)
 
         if (songList.isEmpty()) {
-            tvEmpty.text = "暂无歌曲\n可点击右上角“导入”选择本地音乐"
+            tvEmpty.text = "本地音乐库为空\n点击右上角“导入”选择本地音乐"
             tvEmpty.visibility = View.VISIBLE
             recyclerView.adapter = null
             updateBottomBarUI()
@@ -283,8 +310,9 @@ class SongListActivity : AppCompatActivity() {
         selectedPaths.clear()
         tvImport.text = "取消"
         importBar.visibility = View.VISIBLE
-        // 先清空旧展示，等 Loading/Success 状态接管
         recyclerView.adapter = null
+        progressBar.visibility = View.VISIBLE
+        tvEmpty.visibility = View.GONE
     }
 
     private fun exitImportMode() {
@@ -292,33 +320,49 @@ class SongListActivity : AppCompatActivity() {
         tvImport.text = "导入"
         importBar.visibility = View.GONE
         selectedPaths.clear()
+        progressBar.visibility = View.GONE
         loadImportedAndShow()
     }
 
     private fun showImportList() {
         if (allScannedSongs.isEmpty()) {
             recyclerView.adapter = null
-            tvEmpty.text = "暂未找到可导入的本地音乐"
+            tvEmpty.text = "暂未找到可导入的本地音乐\n请确认手机里有普通 MP3 文件并允许音频权限"
             tvEmpty.visibility = View.VISIBLE
             return
         }
-        tvEmpty.visibility = View.GONE
-        recyclerView.adapter = ImportAdapter(allScannedSongs, selectedPaths)
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val existing = PrefsManager(this@SongListActivity).getImportedSongs() ?: emptyList()
+            val importedPaths = existing.map { it.path }.toSet()
+
+            withContext(Dispatchers.Main) {
+                tvEmpty.visibility = View.GONE
+                recyclerView.adapter = ImportAdapter(
+                    songs = allScannedSongs,
+                    selectedPaths = selectedPaths,
+                    alreadyImportedPaths = importedPaths
+                )
+            }
+        }
     }
 
     private fun confirmImport() {
         val selectedSongs = allScannedSongs.filter { selectedPaths.contains(it.path) }
         if (selectedSongs.isEmpty()) {
-            Toast.makeText(this, "请先勾选要导入的歌曲", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先勾选要导入的新歌曲", Toast.LENGTH_SHORT).show()
             return
         }
 
         CoroutineScope(Dispatchers.IO).launch {
-            PrefsManager(this@SongListActivity).saveImportedSongs(selectedSongs)
+            val prefs = PrefsManager(this@SongListActivity)
+            // 🚀 追加合并，不覆盖旧歌
+            prefs.addImportedSongs(selectedSongs)
+
             withContext(Dispatchers.Main) {
                 Toast.makeText(
                     this@SongListActivity,
-                    "已导入 ${selectedSongs.size} 首歌曲",
+                    "已导入 ${selectedSongs.size} 首新歌曲",
                     Toast.LENGTH_SHORT
                 ).show()
                 exitImportMode()
@@ -364,20 +408,6 @@ class SongListActivity : AppCompatActivity() {
                         .setExtras(extras)
                         .build()
                 ).build()
-        }
-    }
-
-    private fun checkPermissionAndLoad() {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
-            viewModel.loadLocalMusic()
-        } else {
-            requestPermissionLauncher.launch(permission)
         }
     }
 
@@ -545,7 +575,8 @@ class SongAdapter(
 
 class ImportAdapter(
     private val songs: List<Song>,
-    private val selectedPaths: MutableSet<String>
+    private val selectedPaths: MutableSet<String>,
+    private val alreadyImportedPaths: Set<String>
 ) : RecyclerView.Adapter<ImportAdapter.ImportViewHolder>() {
 
     class ImportViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -564,20 +595,32 @@ class ImportAdapter(
 
     override fun onBindViewHolder(holder: ImportViewHolder, position: Int) {
         val song = songs[position]
+        val alreadyImported = alreadyImportedPaths.contains(song.path)
+
         holder.title.text = song.title
-        holder.artist.text = song.artist
+        holder.artist.text = if (alreadyImported) "${song.artist} · 已导入" else song.artist
         holder.duration.text = formatDuration(song.duration)
 
         holder.playIcon.visibility = View.GONE
         holder.cbSelect.visibility = View.VISIBLE
 
         holder.cbSelect.setOnCheckedChangeListener(null)
-        holder.cbSelect.isChecked = selectedPaths.contains(song.path)
-        holder.cbSelect.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
+        if (alreadyImported) {
+            // 🚀 已导入的歌曲默认勾选并锁定，避免误取消/重复
+            holder.cbSelect.isChecked = true
+            holder.cbSelect.isEnabled = false
+            holder.title.setTextColor(android.graphics.Color.parseColor("#999999"))
+        } else {
+            holder.cbSelect.isEnabled = true
+            holder.cbSelect.isChecked = selectedPaths.contains(song.path)
+            holder.title.setTextColor(android.graphics.Color.parseColor("#222222"))
+            holder.cbSelect.setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
+            }
         }
 
         holder.itemView.setOnClickListener {
+            if (alreadyImported) return@setOnClickListener
             val newChecked = !selectedPaths.contains(song.path)
             if (newChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
             holder.cbSelect.isChecked = newChecked

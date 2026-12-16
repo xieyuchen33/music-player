@@ -103,7 +103,7 @@ class PrefsManager(private val context: Context) {
         return result
     }
 
-    // 🚀 保存导入到本地音乐库的歌曲
+    // 直接保存完整导入列表（覆盖写入）
     suspend fun saveImportedSongs(songs: List<Song>) {
         val array = JSONArray()
         songs.forEach { song ->
@@ -120,7 +120,15 @@ class PrefsManager(private val context: Context) {
         }
     }
 
-    // 🚀 返回 null 表示还没有导入过，返回空列表表示导入过但为空
+    // 🚀 追加导入：已有 + 新选 合并去重，绝不覆盖旧歌
+    suspend fun addImportedSongs(newSongs: List<Song>) {
+        if (newSongs.isEmpty()) return
+        val existing = getImportedSongs() ?: emptyList()
+        val merged = (existing + newSongs).distinctBy { it.path }
+        saveImportedSongs(merged)
+    }
+
+    // null 表示还没有导入过
     suspend fun getImportedSongs(): List<Song>? {
         val jsonStr = context.dataStore.data.map { it[IMPORTED_SONGS_JSON] }.first() ?: return null
         return parseSongs(jsonStr)

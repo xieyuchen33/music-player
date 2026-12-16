@@ -88,14 +88,11 @@ class SearchActivity : AppCompatActivity() {
             doSearch()
         }
 
-        // 🚀 软键盘回车直接搜索
         etSearch.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 doSearch()
                 true
-            } else {
-                false
-            }
+            } else false
         }
 
         btnBottomPlayPause.setOnClickListener {
@@ -204,9 +201,7 @@ class SearchActivity : AppCompatActivity() {
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            marginEnd = 16
-                        }
+                        ).apply { marginEnd = 16 }
                         setOnClickListener {
                             etSearch.setText(keyword)
                             etSearch.setSelection(keyword.length)

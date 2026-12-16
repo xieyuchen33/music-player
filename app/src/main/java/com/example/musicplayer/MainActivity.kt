@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
-        // 🚀 右上角定时图标
+        // 🚀 主页右上角睡眠定时图标
         findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
