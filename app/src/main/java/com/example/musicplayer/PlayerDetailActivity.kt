@@ -98,24 +98,24 @@ class PlayerDetailActivity : AppCompatActivity() {
             }
         }
 
-        // 🚀 点击切换：列表循环 -> 随机播放 -> 顺序播放 -> 列表循环
+        // 🚀 顺序播放 -> 单曲循环 -> 随机播放 -> 顺序播放
         tvPlayMode.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             when {
+                // 随机播放 -> 顺序播放（列表播放，播完回第一首）
                 controller.shuffleModeEnabled -> {
-                    // 随机 -> 顺序
                     controller.shuffleModeEnabled = false
-                    controller.repeatMode = Player.REPEAT_MODE_OFF
+                    controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
-                controller.repeatMode == Player.REPEAT_MODE_ALL -> {
-                    // 列表循环 -> 随机
+                // 单曲循环 -> 随机播放
+                controller.repeatMode == Player.REPEAT_MODE_ONE -> {
                     controller.shuffleModeEnabled = true
                     controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
+                // 顺序播放 -> 单曲循环
                 else -> {
-                    // 顺序 -> 列表循环
                     controller.shuffleModeEnabled = false
-                    controller.repeatMode = Player.REPEAT_MODE_ALL
+                    controller.repeatMode = Player.REPEAT_MODE_ONE
                 }
             }
             updatePlayModeUI(controller)
@@ -264,11 +264,10 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
     }
 
-    // 🚀 根据播放器状态刷新模式文字
     private fun updatePlayModeUI(controller: MediaController) {
         val text = when {
             controller.shuffleModeEnabled -> "随机播放"
-            controller.repeatMode == Player.REPEAT_MODE_ALL -> "列表循环"
+            controller.repeatMode == Player.REPEAT_MODE_ONE -> "单曲循环"
             else -> "顺序播放"
         }
         tvPlayMode.text = text

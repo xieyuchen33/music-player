@@ -17,7 +17,10 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build()
+
+        // 🚀 默认：顺序播放（按列表顺序，最后一首播完回到第一首）
         player.repeatMode = Player.REPEAT_MODE_ALL
+        player.shuffleModeEnabled = false
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -63,7 +66,6 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        // 🚀 划掉后台前同步阻塞保存当前完整状态
         saveCurrentStateBlocking()
         mediaSession?.player?.stop()
         mediaSession?.player?.release()
