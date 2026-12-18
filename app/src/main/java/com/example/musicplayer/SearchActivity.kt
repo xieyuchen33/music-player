@@ -1,6 +1,5 @@
 package com.example.musicplayer
 
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -21,20 +20,20 @@ import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SearchActivity : AppCompatActivity() {
+
+    private lateinit var playback: PlaybackConnection
+    private val mediaController: MediaController?
+        get() = if (::playback.isInitialized) playback.controller else null
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var progressBar: ProgressBar
@@ -50,9 +49,6 @@ class SearchActivity : AppCompatActivity() {
 
     private val viewModel: SongListViewModel by viewModels()
     private var songList = mutableListOf<Song>()
-
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var mediaController: MediaController? = null
 
     private var isBottomSeeking = false
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -81,6 +77,21 @@ class SearchActivity : AppCompatActivity() {
 
         recyclerView.layoutManager = LinearLayoutManager(this)
 
+        playback = PlaybackConnection(
+            activity = this,
+            onConnecting = { tvBottomTitle.text = "正在连接播放器…" },
+            onConnected = { controller ->
+                updateBottomBarUI()
+                if (controller.isPlaying) startProgressUpdates()
+            },
+            onStateChanged = {
+                updateBottomBarUI()
+                updateBottomProgress()
+                if (mediaController?.isPlaying == true) startProgressUpdates() else stopProgressUpdates()
+            },
+            onConnectionFailed = { tvBottomTitle.text = "播放器连接失败" }
+        )
+
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
             finish()
         }
@@ -96,8 +107,15 @@ class SearchActivity : AppCompatActivity() {
             } else false
         }
 
+        tvEmpty.setOnClickListener {
+            if (etSearch.text.isNotBlank() && viewModel.uiState.value is SongListViewModel.UiState.Error) {
+                doSearch()
+            }
+        }
+
         btnBottomPlayPause.setOnClickListener {
-            if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
+            val controller = mediaController ?: return@setOnClickListener
+            if (controller.isPlaying) controller.pause() else controller.play()
         }
 
         findViewById<ImageView>(R.id.btnBottomNext).setOnClickListener {
@@ -115,27 +133,17 @@ class SearchActivity : AppCompatActivity() {
         tvBottomTitle.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             if (controller.mediaItemCount > 0) {
-                val intent = Intent(this, PlayerDetailActivity::class.java)
-                val currentList = mutableListOf<Song>()
-
-                for (i in 0 until controller.mediaItemCount) {
-                    val item = controller.getMediaItemAt(i)
-                    val uriStr = item.localConfiguration?.uri?.toString()
-                    val extras = item.mediaMetadata.extras
-                    currentList.add(
-                        Song(
-                            id = extras?.getLong("song_id", 0L) ?: 0L,
-                            title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
-                            artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
-                            path = uriStr ?: "",
-                            duration = extras?.getLong("song_duration", 30000L) ?: 30000L
-                        )
-                    )
+                val currentList = List(controller.mediaItemCount) { index ->
+                    controller.getMediaItemAt(index).toSong()
                 }
-
-                intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
-                intent.putExtra("SONG_INDEX", controller.currentMediaItemIndex)
-                startActivity(intent)
+                startActivity(
+                    PlayerDetailActivity.createIntent(
+                        context = this,
+                        songs = currentList,
+                        index = controller.currentMediaItemIndex,
+                        playSelection = false
+                    )
+                )
             }
         }
 
@@ -166,51 +174,64 @@ class SearchActivity : AppCompatActivity() {
 
     private fun doSearch() {
         val keyword = etSearch.text.toString().trim()
-        if (keyword.isNotEmpty()) {
-            viewModel.searchOnlineMusic(keyword)
-            Toast.makeText(this, "正在搜索: $keyword", Toast.LENGTH_SHORT).show()
-            lifecycleScope.launch(Dispatchers.IO) {
-                PrefsManager(this@SearchActivity).saveSearchKeyword(keyword)
-                withContext(Dispatchers.Main) {
-                    loadSearchHistory()
-                }
-            }
-        } else {
+        if (keyword.isEmpty()) {
             Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        viewModel.searchOnlineMusic(keyword)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).saveSearchKeyword(keyword)
+                }
+                loadSearchHistory()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 历史记录写入失败不应影响本次搜索。
+            }
         }
     }
 
     private fun loadSearchHistory() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val history = PrefsManager(this@SearchActivity).getSearchHistory()
-            withContext(Dispatchers.Main) {
-                llHistory.removeAllViews()
-                if (history.isEmpty()) {
-                    scrollHistory.visibility = View.GONE
-                    return@withContext
+        lifecycleScope.launch {
+            val history = try {
+                withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).getSearchHistory()
                 }
-                scrollHistory.visibility = View.VISIBLE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
 
-                history.forEach { keyword ->
-                    val chip = TextView(this@SearchActivity).apply {
-                        text = keyword
-                        textSize = 13f
-                        setTextColor(android.graphics.Color.parseColor("#673AB7"))
-                        setBackgroundResource(R.drawable.bg_mode_pill)
-                        setPadding(28, 14, 28, 14)
-                        gravity = Gravity.CENTER
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = 16 }
-                        setOnClickListener {
-                            etSearch.setText(keyword)
-                            etSearch.setSelection(keyword.length)
-                            doSearch()
-                        }
+            llHistory.removeAllViews()
+            if (history.isEmpty()) {
+                scrollHistory.visibility = View.GONE
+                return@launch
+            }
+            scrollHistory.visibility = View.VISIBLE
+
+            history.forEach { keyword ->
+                val chip = TextView(this@SearchActivity).apply {
+                    text = keyword
+                    textSize = 13f
+                    setTextColor(android.graphics.Color.parseColor("#673AB7"))
+                    setBackgroundResource(R.drawable.bg_mode_pill)
+                    setPadding(28, 14, 28, 14)
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = 16 }
+                    setOnClickListener {
+                        etSearch.setText(keyword)
+                        etSearch.setSelection(keyword.length)
+                        doSearch()
                     }
-                    llHistory.addView(chip)
                 }
+                llHistory.addView(chip)
             }
         }
     }
@@ -221,10 +242,18 @@ class SearchActivity : AppCompatActivity() {
                 is SongListViewModel.UiState.Loading -> {
                     progressBar.visibility = View.VISIBLE
                     tvEmpty.visibility = View.GONE
+                    tvEmpty.isClickable = false
+                    recyclerView.visibility = View.GONE
+                    recyclerView.adapter = null
+                    songList.clear()
+                    updateBottomBarUI()
                 }
+
                 is SongListViewModel.UiState.Success -> {
                     progressBar.visibility = View.GONE
                     tvEmpty.visibility = View.GONE
+                    tvEmpty.isClickable = false
+                    recyclerView.visibility = View.VISIBLE
 
                     songList.clear()
                     songList.addAll(state.songs)
@@ -232,50 +261,66 @@ class SearchActivity : AppCompatActivity() {
                     recyclerView.adapter = SongAdapter(
                         songs = songList.toList(),
                         onItemClick = { clickedSong ->
-                            val intent = Intent(this, PlayerDetailActivity::class.java)
-                            intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
                             val currentIndex = songList.indexOf(clickedSong)
-                            intent.putExtra("SONG_INDEX", currentIndex)
-                            startActivity(intent)
+                            if (currentIndex >= 0) {
+                                startActivity(
+                                    PlayerDetailActivity.createIntent(
+                                        context = this,
+                                        songs = songList.toList(),
+                                        index = currentIndex,
+                                        playSelection = true
+                                    )
+                                )
+                            }
                         },
                         onPlayIconClick = { clickedSong ->
                             handlePlayIconClick(clickedSong)
                         },
                         onAddClick = { song, _ ->
-                            addOnlineSongToLocal(song)
+                            addOnlineSongToLibrary(song)
                         }
                     )
                     updateBottomBarUI()
                 }
+
                 is SongListViewModel.UiState.Error -> {
                     progressBar.visibility = View.GONE
-                    tvEmpty.text = state.message
+                    recyclerView.visibility = View.GONE
+                    recyclerView.adapter = null
+                    songList.clear()
+                    tvEmpty.text = "${state.message}\n点击重试"
+                    tvEmpty.isClickable = true
                     tvEmpty.visibility = View.VISIBLE
+                    updateBottomBarUI()
                 }
             }
         }
     }
 
-    // 🚀 把搜索到的在线歌曲追加到本地音乐库
-    private fun addOnlineSongToLocal(song: Song) {
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefs = PrefsManager(this@SearchActivity)
-            val existing = prefs.getImportedSongs() ?: emptyList()
-            val already = existing.any { it.path == song.path }
-
-            if (already) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@SearchActivity, "已在本地音乐库中", Toast.LENGTH_SHORT).show()
+    // 保存的是在线试听地址，不是下载到手机的音频文件。
+    private fun addOnlineSongToLibrary(song: Song) {
+        lifecycleScope.launch {
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    val prefs = PrefsManager(applicationContext)
+                    val existing = prefs.getImportedSongs() ?: emptyList()
+                    if (existing.any { it.path == song.path }) {
+                        false
+                    } else {
+                        prefs.addImportedSongs(listOf(song))
+                        true
+                    }
                 }
-            } else {
-                prefs.addImportedSongs(listOf(song))
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@SearchActivity,
-                        "已添加到本地音乐库：${song.title}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                val message = if (added) {
+                    "已添加到我的音乐库（在线试听）：${song.title}"
+                } else {
+                    "已在音乐库中"
                 }
+                Toast.makeText(this@SearchActivity, message, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@SearchActivity, "添加失败，请稍后重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -283,7 +328,7 @@ class SearchActivity : AppCompatActivity() {
     private fun handlePlayIconClick(clickedSong: Song) {
         val controller = mediaController
         if (controller == null) {
-            Toast.makeText(this, "播放器尚未连接，请稍后再试", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "播放器正在连接，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -295,74 +340,30 @@ class SearchActivity : AppCompatActivity() {
         } else {
             val index = songList.indexOf(clickedSong)
             if (index < 0) return
-
-            val mediaItems = buildMediaItems(songList)
-            controller.setMediaItems(mediaItems, index, 0)
+            controller.setMediaItems(songList.toMediaItems(), index, 0L)
             controller.prepare()
             controller.play()
         }
     }
 
-    private fun buildMediaItems(list: List<Song>): List<MediaItem> {
-        return list.map { song ->
-            val extras = Bundle().apply {
-                putLong("song_id", song.id)
-                putLong("song_duration", song.duration)
-            }
-            MediaItem.Builder()
-                .setUri(song.path)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(song.title)
-                        .setArtist(song.artist)
-                        .setExtras(extras)
-                        .build()
-                ).build()
-        }
-    }
-
     override fun onStart() {
         super.onStart()
-        initMediaController()
+        playback.connect()
     }
 
     override fun onStop() {
         super.onStop()
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        mediaController = null
-    }
-
-    private fun initMediaController() {
-        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        controllerFuture?.addListener({
-            mediaController = controllerFuture?.get()
-            mediaController?.addListener(object : androidx.media3.common.Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updateBottomBarUI()
-                    if (isPlaying) startProgressUpdates()
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-            })
-
-            updateBottomBarUI()
-            startProgressUpdates()
-        }, MoreExecutors.directExecutor())
+        playback.disconnect()
     }
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
         progressHandler.post(updateBottomProgressRunnable)
+    }
+
+    private fun stopProgressUpdates() {
+        progressHandler.removeCallbacks(updateBottomProgressRunnable)
     }
 
     private fun updateBottomBarUI() {
@@ -380,7 +381,11 @@ class SearchActivity : AppCompatActivity() {
         val title = currentItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
         val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
 
-        tvBottomTitle.text = "$title - $artist"
+        tvBottomTitle.text = if (controller.playbackState == Player.STATE_BUFFERING) {
+            "$title - 缓冲中…"
+        } else {
+            "$title - $artist"
+        }
         btnBottomPlayPause.setImageResource(
             if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )

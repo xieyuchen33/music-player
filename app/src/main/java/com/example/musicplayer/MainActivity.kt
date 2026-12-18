@@ -1,7 +1,6 @@
 package com.example.musicplayer
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -17,25 +16,18 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
+
+    private lateinit var playback: PlaybackConnection
+    private val mediaController: MediaController?
+        get() = if (::playback.isInitialized) playback.controller else null
 
     private lateinit var tvBottomTitle: TextView
     private lateinit var btnBottomPlayPause: ImageView
     private lateinit var pbBottomProgress: SeekBar
-
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var mediaController: MediaController? = null
 
     private var isBottomSeeking = false
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -51,7 +43,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (!isGranted) {
-            Toast.makeText(this, "未开启通知权限，通知栏不会显示播放控制", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "未开启通知权限，仍可正常播放，但通知栏不会显示播放控制",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -64,6 +60,21 @@ class MainActivity : AppCompatActivity() {
         tvBottomTitle = findViewById(R.id.tvBottomTitle)
         btnBottomPlayPause = findViewById(R.id.btnBottomPlayPause)
         pbBottomProgress = findViewById(R.id.pbBottomProgress)
+
+        playback = PlaybackConnection(
+            activity = this,
+            onConnecting = { tvBottomTitle.text = "正在连接播放器…" },
+            onConnected = { controller ->
+                updateBottomBarUI()
+                if (controller.isPlaying) startProgressUpdates()
+            },
+            onStateChanged = {
+                updateBottomBarUI()
+                updateBottomProgress()
+                if (mediaController?.isPlaying == true) startProgressUpdates() else stopProgressUpdates()
+            },
+            onConnectionFailed = { tvBottomTitle.text = "播放器连接失败" }
+        )
 
         findViewById<View>(R.id.btnLocalMusic).setOnClickListener {
             startActivity(Intent(this, SongListActivity::class.java))
@@ -78,7 +89,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnBottomPlayPause.setOnClickListener {
-            if (mediaController?.isPlaying == true) mediaController?.pause() else mediaController?.play()
+            val controller = mediaController ?: return@setOnClickListener
+            if (controller.isPlaying) controller.pause() else controller.play()
         }
 
         findViewById<ImageView>(R.id.btnBottomNext).setOnClickListener {
@@ -96,27 +108,17 @@ class MainActivity : AppCompatActivity() {
         tvBottomTitle.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             if (controller.mediaItemCount > 0) {
-                val intent = Intent(this, PlayerDetailActivity::class.java)
-                val currentList = mutableListOf<Song>()
-
-                for (i in 0 until controller.mediaItemCount) {
-                    val item = controller.getMediaItemAt(i)
-                    val uriStr = item.localConfiguration?.uri?.toString()
-                    val extras = item.mediaMetadata.extras
-                    currentList.add(
-                        Song(
-                            id = extras?.getLong("song_id", 0L) ?: 0L,
-                            title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
-                            artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
-                            path = uriStr ?: "",
-                            duration = extras?.getLong("song_duration", 30000L) ?: 30000L
-                        )
-                    )
+                val currentList = List(controller.mediaItemCount) { index ->
+                    controller.getMediaItemAt(index).toSong()
                 }
-
-                intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
-                intent.putExtra("SONG_INDEX", controller.currentMediaItemIndex)
-                startActivity(intent)
+                startActivity(
+                    PlayerDetailActivity.createIntent(
+                        context = this,
+                        songs = currentList,
+                        index = controller.currentMediaItemIndex,
+                        playSelection = false
+                    )
+                )
             }
         }
 
@@ -156,88 +158,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        initMediaController()
+        playback.connect()
     }
 
     override fun onStop() {
         super.onStop()
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        mediaController = null
-    }
-
-    private fun initMediaController() {
-        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        controllerFuture?.addListener({
-            mediaController = controllerFuture?.get()
-            mediaController?.addListener(object : androidx.media3.common.Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updateBottomBarUI()
-                    if (isPlaying) startProgressUpdates()
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-            })
-
-            updateBottomBarUI()
-            startProgressUpdates()
-            restorePlaybackIfNeeded()
-        }, MoreExecutors.directExecutor())
-    }
-
-    // 🚀 兜底恢复：如果服务里队列为空，从 DataStore 恢复上次队列与进度
-    private fun restorePlaybackIfNeeded() {
-        val controller = mediaController ?: return
-        if (controller.mediaItemCount > 0) return
-
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefs = PrefsManager(this@MainActivity)
-            val queue = prefs.getSavedQueue()
-            if (queue.isEmpty()) return@launch
-
-            val savedIndex = prefs.getSavedIndex().coerceIn(0, queue.size - 1)
-            val savedPosition = prefs.getSavedPosition().coerceAtLeast(0L)
-
-            val items = queue.map { song ->
-                val extras = Bundle().apply {
-                    putLong("song_id", song.id)
-                    putLong("song_duration", song.duration)
-                }
-                MediaItem.Builder()
-                    .setUri(song.path)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(song.title)
-                            .setArtist(song.artist)
-                            .setExtras(extras)
-                            .build()
-                    ).build()
-            }
-
-            withContext(Dispatchers.Main) {
-                if (controller.mediaItemCount == 0) {
-                    controller.setMediaItems(items, savedIndex, savedPosition)
-                    controller.prepare()
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                    startProgressUpdates()
-                }
-            }
-        }
+        playback.disconnect()
     }
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
         progressHandler.post(updateBottomProgressRunnable)
+    }
+
+    private fun stopProgressUpdates() {
+        progressHandler.removeCallbacks(updateBottomProgressRunnable)
     }
 
     private fun updateBottomBarUI() {
@@ -254,7 +190,11 @@ class MainActivity : AppCompatActivity() {
         val title = currentItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
         val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
 
-        tvBottomTitle.text = "$title - $artist"
+        tvBottomTitle.text = if (controller.playbackState == Player.STATE_BUFFERING) {
+            "$title - 缓冲中…"
+        } else {
+            "$title - $artist"
+        }
         btnBottomPlayPause.setImageResource(
             if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )

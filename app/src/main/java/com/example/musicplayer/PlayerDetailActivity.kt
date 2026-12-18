@@ -1,6 +1,6 @@
 package com.example.musicplayer
 
-import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -13,14 +13,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -35,8 +30,7 @@ import java.util.concurrent.TimeUnit
 
 class PlayerDetailActivity : AppCompatActivity() {
 
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var mediaController: MediaController? = null
+    private lateinit var playback: PlaybackConnection
 
     private lateinit var tvTitle: TextView
     private lateinit var tvArtist: TextView
@@ -53,6 +47,7 @@ class PlayerDetailActivity : AppCompatActivity() {
 
     private var songList: List<Song> = emptyList()
     private var initialIndex = 0
+    private var startPlaybackOnConnect = false
 
     private var currentTitle = ""
     private var currentArtist = ""
@@ -62,9 +57,17 @@ class PlayerDetailActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var lyricsJob: Job? = null
 
+    private sealed class LyricsResult {
+        data class Found(val text: String) : LyricsResult()
+        object NotFound : LyricsResult()
+        object Failed : LyricsResult()
+    }
+
     private val updateProgressRunnable = object : Runnable {
         override fun run() {
-            mediaController?.let { controller ->
+            val controller = playback.controller
+            if (controller != null) {
+                updatePlaybackStatus(controller)
                 val duration = controller.duration
                 val position = controller.currentPosition
 
@@ -78,7 +81,9 @@ class PlayerDetailActivity : AppCompatActivity() {
 
                 if (!isUserSeeking) tvCurrentTime.text = formatTime(position)
             }
-            handler.postDelayed(this, 500)
+            if (playback.controller?.isPlaying == true) {
+                handler.postDelayed(this, 500)
+            }
         }
     }
 
@@ -100,12 +105,12 @@ class PlayerDetailActivity : AppCompatActivity() {
         tvPlayMode = findViewById(R.id.tvPlayMode)
 
         val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra("SONG_LIST", Song::class.java)
+            intent.getParcelableArrayListExtra(EXTRA_SONG_LIST, Song::class.java)
         } else {
             @Suppress("DEPRECATION")
-            intent.getParcelableArrayListExtra("SONG_LIST")
+            intent.getParcelableArrayListExtra(EXTRA_SONG_LIST)
         }
-        initialIndex = intent.getIntExtra("SONG_INDEX", 0)
+        initialIndex = intent.getIntExtra(EXTRA_SONG_INDEX, 0)
 
         if (list != null && list.isNotEmpty() && initialIndex in list.indices) {
             songList = list
@@ -115,12 +120,42 @@ class PlayerDetailActivity : AppCompatActivity() {
             currentPath = targetSong.path
             tvTitle.text = targetSong.title
             tvArtist.text = targetSong.artist
+            // 旋转/重建时不再重复替换队列，避免把播放进度重置到 0。
+            startPlaybackOnConnect = savedInstanceState == null &&
+                intent.getBooleanExtra(EXTRA_PLAY_SELECTION, false)
             loadLyrics(targetSong.title, targetSong.artist, targetSong.path)
         } else {
             Toast.makeText(this, "获取歌曲信息失败", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+
+        playback = PlaybackConnection(
+            activity = this,
+            onConnecting = { btnPlayPause.isEnabled = false },
+            onConnected = { controller ->
+                btnPlayPause.isEnabled = true
+                if (startPlaybackOnConnect) {
+                    startPlaybackOnConnect = false
+                    controller.setMediaItems(songList.toMediaItems(), initialIndex, 0L)
+                    controller.prepare()
+                    controller.play()
+                }
+                syncFromController(controller)
+                updatePlayModeUI(controller)
+                updatePlaybackStatus(controller)
+                if (controller.isPlaying) startProgressUpdates() else stopProgressUpdates()
+            },
+            onStateChanged = {
+                playback.controller?.let { controller ->
+                    syncFromController(controller)
+                    updatePlayModeUI(controller)
+                    updatePlaybackStatus(controller)
+                    if (controller.isPlaying) startProgressUpdates() else stopProgressUpdates()
+                }
+            },
+            onConnectionFailed = { btnPlayPause.isEnabled = false }
+        )
 
         btnDetailQueue.setOnClickListener {
             startActivity(Intent(this, QueueActivity::class.java))
@@ -133,18 +168,20 @@ class PlayerDetailActivity : AppCompatActivity() {
             }
         }
 
-        // 顺序播放 -> 单曲循环 -> 随机播放 -> 顺序播放
+        // 列表循环 -> 单曲循环 -> 随机播放 -> 列表循环
         tvPlayMode.setOnClickListener {
-            val controller = mediaController ?: return@setOnClickListener
+            val controller = playback.controller ?: return@setOnClickListener
             when {
                 controller.shuffleModeEnabled -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
+
                 controller.repeatMode == Player.REPEAT_MODE_ONE -> {
                     controller.shuffleModeEnabled = true
                     controller.repeatMode = Player.REPEAT_MODE_ALL
                 }
+
                 else -> {
                     controller.shuffleModeEnabled = false
                     controller.repeatMode = Player.REPEAT_MODE_ONE
@@ -164,134 +201,56 @@ class PlayerDetailActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isUserSeeking = false
-                val controller = mediaController ?: return
+                val controller = playback.controller ?: return
                 seekBar?.let { controller.seekTo(it.progress.toLong()) }
             }
         })
 
         btnPlayPause.setOnClickListener {
-            val controller = mediaController ?: return@setOnClickListener
+            val controller = playback.controller ?: return@setOnClickListener
             if (controller.isPlaying) controller.pause() else controller.play()
         }
 
         btnPrevious.setOnClickListener {
-            val controller = mediaController ?: return@setOnClickListener
+            val controller = playback.controller ?: return@setOnClickListener
             if (controller.hasPreviousMediaItem()) {
                 controller.seekToPreviousMediaItem()
-            } else {
-                Toast.makeText(this, "已经是第一首了", Toast.LENGTH_SHORT).show()
             }
         }
 
         btnNext.setOnClickListener {
-            val controller = mediaController ?: return@setOnClickListener
+            val controller = playback.controller ?: return@setOnClickListener
             if (controller.hasNextMediaItem()) {
                 controller.seekToNextMediaItem()
-            } else {
-                Toast.makeText(this, "已经是最后一首了", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        connectMediaController()
+        playback.connect()
     }
 
     override fun onStop() {
         super.onStop()
-        handler.removeCallbacks(updateProgressRunnable)
-
-        // 🚀 先取位置和路径，再释放 controller，避免保存成 0
-        val controller = mediaController
-        val currentSongPath = controller?.currentMediaItem?.localConfiguration?.uri?.toString() ?: currentPath
-        val currentPosition = controller?.currentPosition ?: 0L
-
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        mediaController = null
-
-        if (currentSongPath.isNotEmpty()) {
-            CoroutineScope(Dispatchers.IO).launch {
-                PrefsManager(this@PlayerDetailActivity).saveProgress(currentSongPath, currentPosition)
-            }
-        }
+        stopProgressUpdates()
+        // 播放进度由前台服务统一保存，页面不再另起线程覆盖服务写入的快照。
+        playback.disconnect()
     }
 
-    private fun connectMediaController() {
-        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
+    private fun startProgressUpdates() {
+        handler.removeCallbacks(updateProgressRunnable)
+        handler.post(updateProgressRunnable)
+    }
 
-        controllerFuture?.addListener({
-            val controller = controllerFuture?.get()
-            mediaController = controller
-            if (controller == null) return@addListener
-
-            updatePlayModeUI(controller)
-
-            val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString()
-            val hasPlayback = controller.mediaItemCount > 0 && !currentUri.isNullOrEmpty()
-
-            if (hasPlayback) {
-                syncFromController(controller)
-            } else {
-                val mediaItems = songList.map { song ->
-                    val extras = Bundle().apply {
-                        putLong("song_id", song.id)
-                        putLong("song_duration", song.duration)
-                    }
-                    MediaItem.Builder()
-                        .setUri(song.path)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(song.title)
-                                .setArtist(song.artist)
-                                .setExtras(extras)
-                                .build()
-                        ).build()
-                }
-                controller.setMediaItems(mediaItems, initialIndex, 0)
-                controller.prepare()
-                controller.play()
-                syncFromController(controller)
-            }
-
-            controller.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    btnPlayPause.setImageResource(
-                        if (isPlaying) android.R.drawable.ic_media_pause
-                        else android.R.drawable.ic_media_play
-                    )
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    syncFromController(controller)
-                    updateProgressRunnable.run()
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) {
-                        updateProgressRunnable.run()
-                    }
-                }
-
-                override fun onRepeatModeChanged(repeatMode: Int) {
-                    updatePlayModeUI(controller)
-                }
-
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                    updatePlayModeUI(controller)
-                }
-            })
-
-            handler.removeCallbacks(updateProgressRunnable)
-            handler.post(updateProgressRunnable)
-        }, MoreExecutors.directExecutor())
+    private fun stopProgressUpdates() {
+        handler.removeCallbacks(updateProgressRunnable)
     }
 
     private fun syncFromController(controller: MediaController) {
         val item = controller.currentMediaItem ?: return
-        val title = item.mediaMetadata.title?.toString() ?: "未知歌曲"
-        val artist = item.mediaMetadata.artist?.toString() ?: "未知歌手"
+        val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "未知歌曲"
+        val artist = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "未知歌手"
         val path = item.localConfiguration?.uri?.toString() ?: ""
 
         tvTitle.text = title
@@ -309,6 +268,17 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
     }
 
+    private fun updatePlaybackStatus(controller: MediaController) {
+        val base = currentArtist.ifBlank { "未知歌手" }
+        tvArtist.text = when {
+            controller.mediaItemCount > 0 && controller.playbackState == Player.STATE_BUFFERING ->
+                "$base · 正在缓冲…"
+
+            controller.playerError != null -> "$base · 播放失败"
+            else -> base
+        }
+    }
+
     private fun updatePlayModeUI(controller: MediaController) {
         val text: String
         val iconRes: Int
@@ -317,12 +287,14 @@ class PlayerDetailActivity : AppCompatActivity() {
                 text = "随机播放"
                 iconRes = R.drawable.ic_mode_shuffle
             }
+
             controller.repeatMode == Player.REPEAT_MODE_ONE -> {
                 text = "单曲循环"
                 iconRes = R.drawable.ic_mode_one
             }
+
             else -> {
-                text = "顺序播放"
+                text = "列表循环"
                 iconRes = R.drawable.ic_mode_order
             }
         }
@@ -332,100 +304,85 @@ class PlayerDetailActivity : AppCompatActivity() {
 
     private fun loadLyrics(title: String, artist: String, path: String) {
         lyricsJob?.cancel()
-        tvLyrics.text = "正在联网搜索歌词..."
+        tvLyrics.text = "正在加载歌词…"
         scrollLyrics.scrollTo(0, 0)
 
         lyricsJob = lifecycleScope.launch {
-            val lyrics = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 fetchLyricsInternal(title, artist, path)
             }
-            tvLyrics.text = if (lyrics.isNullOrBlank()) "暂时没有歌词" else lyrics
+            tvLyrics.text = when (result) {
+                is LyricsResult.Found -> result.text
+                LyricsResult.NotFound -> "暂时没有歌词\n点击可重新加载"
+                LyricsResult.Failed -> "歌词加载失败，请检查网络后点击重试"
+            }
             scrollLyrics.scrollTo(0, 0)
         }
     }
 
-    private suspend fun fetchLyricsInternal(title: String, artist: String, path: String): String? {
+    private fun fetchLyricsInternal(title: String, artist: String, path: String): LyricsResult {
         val localLyrics = readLocalLrc(path)
-        if (!localLyrics.isNullOrBlank()) return localLyrics
+        if (!localLyrics.isNullOrBlank()) return LyricsResult.Found(localLyrics)
 
         return try {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
-                .build()
-
-            val clean = cleanSongTitle(title)
+            val clean = LyricsProcessor.cleanTitle(title)
             val queries = linkedSetOf(
                 "$clean $artist".trim(),
                 clean,
                 "$title $artist".trim()
             ).filter { it.isNotBlank() }
+            var hadHttpFailure = false
 
             for (q in queries) {
                 val encoded = URLEncoder.encode(q, "UTF-8")
                 val url = "https://lrclib.net/api/search?q=$encoded"
-
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", "MusicPlayerHomework/1.0 (https://example.com)")
                     .build()
 
-                val response = client.newCall(request).execute()
-                if (!response.isSuccessful) continue
+                lyricsClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        hadHttpFailure = true
+                    } else {
+                        val body = response.body?.string().orEmpty()
+                        val array = JSONArray(body)
+                        for (i in 0 until array.length()) {
+                            val obj = array.getJSONObject(i)
+                            if (obj.optBoolean("instrumental", false)) continue
 
-                val body = response.body?.string() ?: continue
-                val array = JSONArray(body)
-                if (array.length() == 0) continue
+                            val plain = obj.optString("plainLyrics", "").trim()
+                            if (plain.isNotEmpty()) return LyricsResult.Found(plain)
 
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    if (obj.optBoolean("instrumental", false)) continue
-
-                    val plain = obj.optString("plainLyrics", "").trim()
-                    if (plain.isNotEmpty()) return plain
-
-                    val synced = obj.optString("syncedLyrics", "").trim()
-                    if (synced.isNotEmpty()) {
-                        val cleaned = cleanSyncedLyrics(synced)
-                        if (cleaned.isNotBlank()) return cleaned
+                            val synced = obj.optString("syncedLyrics", "").trim()
+                            if (synced.isNotEmpty()) {
+                                val cleaned = LyricsProcessor.toPlainLyrics(synced)
+                                if (cleaned.isNotBlank()) return LyricsResult.Found(cleaned)
+                            }
+                        }
                     }
                 }
             }
-            null
+            if (hadHttpFailure) LyricsResult.Failed else LyricsResult.NotFound
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            e.printStackTrace()
-            null
+            LyricsResult.Failed
         }
     }
 
-    private fun cleanSongTitle(title: String): String {
-        return title
-            .replace(Regex("[(（\\[【].*?[)）\\]】]"), "")
-            .replace(Regex("(?i)\\s*(feat\\.?|ft\\.?)\\s+.*$"), "")
-            .replace(Regex("(?i)\\s*-\\s*(remastered|live|radio edit|version|mix|end).*$"), "")
-            .trim()
-    }
-
     private fun readLocalLrc(path: String): String? {
-        if (path.startsWith("http")) return null
+        if (path.startsWith("http", ignoreCase = true) || path.startsWith("content://")) return null
         return try {
             val mp3File = File(path)
             val lrcFile = File(mp3File.parentFile, mp3File.nameWithoutExtension + ".lrc")
             if (lrcFile.exists()) {
-                val cleaned = cleanSyncedLyrics(lrcFile.readText())
-                if (cleaned.isNotBlank()) cleaned else null
+                val cleaned = LyricsProcessor.toPlainLyrics(lrcFile.readText())
+                cleaned.ifBlank { null }
             } else null
         } catch (e: Exception) {
             null
         }
-    }
-
-    private fun cleanSyncedLyrics(raw: String): String {
-        val regex = Regex("\\[\\d{2}:\\d{2}(\\.\\d{1,3})?]")
-        return raw.lines()
-            .map { regex.replace(it, "").trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
     }
 
     private fun formatTime(ms: Long): String {
@@ -438,5 +395,31 @@ class PlayerDetailActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         lyricsJob?.cancel()
+    }
+
+    companion object {
+        const val EXTRA_SONG_LIST = "SONG_LIST"
+        const val EXTRA_SONG_INDEX = "SONG_INDEX"
+        const val EXTRA_PLAY_SELECTION = "PLAY_SELECTION"
+
+        private val lyricsClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun createIntent(
+            context: Context,
+            songs: List<Song>,
+            index: Int,
+            playSelection: Boolean
+        ): Intent {
+            return Intent(context, PlayerDetailActivity::class.java).apply {
+                putParcelableArrayListExtra(EXTRA_SONG_LIST, ArrayList(songs))
+                putExtra(EXTRA_SONG_INDEX, index)
+                putExtra(EXTRA_PLAY_SELECTION, playSelection)
+            }
+        }
     }
 }

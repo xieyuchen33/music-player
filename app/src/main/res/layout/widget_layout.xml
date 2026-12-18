@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -7,25 +8,44 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="8dp">
+    android:paddingVertical="8dp"
+    tools:ignore="UseAppTint">
 
-    <TextView
-        android:id="@+id/tvWidgetSong"
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:text="点击控制音乐"
-        android:textColor="#FFFFFF"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvWidgetSong"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="点击打开音乐播放器"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvWidgetArtist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="还没有可继续的歌曲"
+            android:textColor="#D9D9D9"
+            android:textSize="11sp" />
+    </LinearLayout>
 
     <ImageView
         android:id="@+id/btnWidgetPrev"
         android:layout_width="30dp"
         android:layout_height="30dp"
         android:layout_marginStart="4dp"
+        android:contentDescription="上一首"
         android:src="@android:drawable/ic_media_previous"
         android:tint="#FFFFFF" />
 
@@ -34,6 +54,7 @@
         android:layout_width="34dp"
         android:layout_height="34dp"
         android:layout_marginStart="4dp"
+        android:contentDescription="播放或暂停"
         android:src="@android:drawable/ic_media_play"
         android:tint="#FFFFFF" />
 
@@ -42,6 +63,7 @@
         android:layout_width="30dp"
         android:layout_height="30dp"
         android:layout_marginStart="4dp"
+        android:contentDescription="下一首"
         android:src="@android:drawable/ic_media_next"
         android:tint="#FFFFFF" />
 

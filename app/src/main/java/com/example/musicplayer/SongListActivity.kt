@@ -1,13 +1,14 @@
 package com.example.musicplayer
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -23,21 +24,24 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.CoroutineScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class SongListActivity : AppCompatActivity() {
+
+    private lateinit var playback: PlaybackConnection
+    private val mediaController: MediaController?
+        get() = if (::playback.isInitialized) playback.controller else null
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var progressBar: ProgressBar
@@ -57,9 +61,10 @@ class SongListActivity : AppCompatActivity() {
     private var importMode = false
     private val selectedPaths = mutableSetOf<String>()
     private var pendingImportAfterPermission = false
-
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var mediaController: MediaController? = null
+    private var awaitingSettingsPermission = false
+    private var isSavingImport = false
+    private var libraryLoadJob: Job? = null
+    private var importListJob: Job? = null
 
     private var isBottomSeeking = false
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -85,8 +90,9 @@ class SongListActivity : AppCompatActivity() {
             }
         } else {
             pendingImportAfterPermission = false
-            Toast.makeText(this, "权限被拒绝，无法扫描本地音乐", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "未获得音频权限，仍可使用已导入内容和在线搜索", Toast.LENGTH_SHORT).show()
             loadImportedAndShow()
+            showAudioPermissionDialog()
         }
     }
 
@@ -95,9 +101,23 @@ class SongListActivity : AppCompatActivity() {
         setContentView(R.layout.activity_song_list)
 
         initViews()
+        playback = PlaybackConnection(
+            activity = this,
+            onConnecting = { tvBottomTitle.text = "正在连接播放器…" },
+            onConnected = { controller ->
+                updateBottomBarUI()
+                if (controller.isPlaying) startProgressUpdates()
+            },
+            onStateChanged = {
+                updateBottomBarUI()
+                updateBottomProgress()
+                if (mediaController?.isPlaying == true) startProgressUpdates() else stopProgressUpdates()
+            },
+            onConnectionFailed = { tvBottomTitle.text = "播放器连接失败" }
+        )
         setupListeners()
         observeViewModel()
-        checkPermissionAndLoad()
+        loadImportedAndShow()
     }
 
     private fun initViews() {
@@ -139,6 +159,12 @@ class SongListActivity : AppCompatActivity() {
             }
         }
 
+        tvEmpty.setOnClickListener {
+            if (!importMode && tvEmpty.isClickable) {
+                loadImportedAndShow()
+            }
+        }
+
         btnImportCancel.setOnClickListener {
             exitImportMode()
         }
@@ -166,29 +192,20 @@ class SongListActivity : AppCompatActivity() {
         tvBottomTitle.setOnClickListener {
             val controller = mediaController ?: return@setOnClickListener
             if (controller.mediaItemCount > 0) {
-                val intent = Intent(this, PlayerDetailActivity::class.java)
-                val currentList = mutableListOf<Song>()
-
-                for (i in 0 until controller.mediaItemCount) {
-                    val item = controller.getMediaItemAt(i)
+                val currentList = List(controller.mediaItemCount) { index ->
+                    val item = controller.getMediaItemAt(index)
                     val uriStr = item.localConfiguration?.uri?.toString()
                     val uriPath = item.localConfiguration?.uri?.path
-                    val extras = item.mediaMetadata.extras
-
-                    val matchedSong = songList.find { it.path == uriStr || it.path == uriPath }
-                        ?: Song(
-                            id = extras?.getLong("song_id", 0L) ?: 0L,
-                            title = item.mediaMetadata.title?.toString() ?: "未知歌曲",
-                            artist = item.mediaMetadata.artist?.toString() ?: "未知歌手",
-                            path = uriStr ?: "",
-                            duration = extras?.getLong("song_duration", 30000L) ?: 30000L
-                        )
-                    currentList.add(matchedSong)
+                    songList.find { it.path == uriStr || it.path == uriPath } ?: item.toSong()
                 }
-
-                intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(currentList))
-                intent.putExtra("SONG_INDEX", controller.currentMediaItemIndex)
-                startActivity(intent)
+                startActivity(
+                    PlayerDetailActivity.createIntent(
+                        context = this,
+                        songs = currentList,
+                        index = controller.currentMediaItemIndex,
+                        playSelection = false
+                    )
+                )
             }
         }
 
@@ -226,11 +243,46 @@ class SongListActivity : AppCompatActivity() {
         return ContextCompat.checkSelfPermission(this, audioPermission()) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun checkPermissionAndLoad() {
-        loadImportedAndShow()
-        if (!hasAudioPermission()) {
-            requestPermissionLauncher.launch(audioPermission())
+    override fun onResume() {
+        super.onResume()
+        if (awaitingSettingsPermission) {
+            awaitingSettingsPermission = false
+            if (hasAudioPermission()) {
+                pendingImportAfterPermission = false
+                enterImportMode()
+                viewModel.loadLocalMusic()
+                Toast.makeText(this, "已获得权限，正在扫描本地音乐...", Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    private fun showAudioPermissionDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("需要音频权限")
+            .setMessage(
+                "没有该权限时，仍可使用已导入的歌曲、播放器和在线搜索；" +
+                    "只有扫描并导入手机里的其他音频需要它。\n\n" +
+                    "你可以到系统设置重新授权，或先使用在线搜索。"
+            )
+            .setPositiveButton("去设置") { _, _ ->
+                awaitingSettingsPermission = true
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (e: Exception) {
+                    awaitingSettingsPermission = false
+                    Toast.makeText(this, "无法打开系统设置，请手动授权", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("在线搜索") { _, _ ->
+                startActivity(Intent(this, SearchActivity::class.java))
+            }
+            .setNegativeButton("暂不", null)
+            .show()
     }
 
     private fun observeViewModel() {
@@ -239,6 +291,7 @@ class SongListActivity : AppCompatActivity() {
                 is SongListViewModel.UiState.Loading -> {
                     progressBar.visibility = View.VISIBLE
                     tvEmpty.visibility = View.GONE
+                    tvEmpty.isClickable = false
                 }
 
                 is SongListViewModel.UiState.Success -> {
@@ -257,6 +310,7 @@ class SongListActivity : AppCompatActivity() {
                         allScannedSongs.clear()
                         recyclerView.adapter = null
                         tvEmpty.text = state.message
+                        tvEmpty.isClickable = false
                         tvEmpty.visibility = View.VISIBLE
                     }
                 }
@@ -265,20 +319,41 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun loadImportedAndShow() {
-        CoroutineScope(Dispatchers.IO).launch {
-            val imported = PrefsManager(this@SongListActivity).getImportedSongs()
-            withContext(Dispatchers.Main) {
+        libraryLoadJob?.cancel()
+        libraryLoadJob = lifecycleScope.launch {
+            val imported = try {
+                withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).getImportedSongs() ?: emptyList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showLibraryReadError()
+                return@launch
+            }
+            if (!importMode) {
                 applyDisplayedSongs(imported ?: emptyList())
             }
         }
     }
 
+    private fun showLibraryReadError() {
+        progressBar.visibility = View.GONE
+        songList.clear()
+        recyclerView.adapter = null
+        tvEmpty.text = "读取音乐库失败\n点击重试"
+        tvEmpty.isClickable = true
+        tvEmpty.visibility = View.VISIBLE
+        updateBottomBarUI()
+    }
+
     private fun applyDisplayedSongs(list: List<Song>) {
         songList.clear()
         songList.addAll(list)
+        tvEmpty.isClickable = false
 
         if (songList.isEmpty()) {
-            tvEmpty.text = "本地音乐库为空\n点击右上角“导入”选择本地音乐"
+            tvEmpty.text = "我的音乐库为空\n点击右上角“导入”选择本地音乐"
             tvEmpty.visibility = View.VISIBLE
             recyclerView.adapter = null
             updateBottomBarUI()
@@ -289,11 +364,17 @@ class SongListActivity : AppCompatActivity() {
         recyclerView.adapter = SongAdapter(
             songs = songList.toList(),
             onItemClick = { clickedSong ->
-                val intent = Intent(this, PlayerDetailActivity::class.java)
-                intent.putParcelableArrayListExtra("SONG_LIST", ArrayList(songList))
                 val currentIndex = songList.indexOf(clickedSong)
-                intent.putExtra("SONG_INDEX", currentIndex)
-                startActivity(intent)
+                if (currentIndex >= 0) {
+                    startActivity(
+                        PlayerDetailActivity.createIntent(
+                            context = this,
+                            songs = songList.toList(),
+                            index = currentIndex,
+                            playSelection = true
+                        )
+                    )
+                }
             },
             onPlayIconClick = { clickedSong ->
                 handlePlayIconClick(clickedSong)
@@ -306,34 +387,37 @@ class SongListActivity : AppCompatActivity() {
     }
 
     private fun deleteImportedSong(song: Song) {
-        mediaController?.let { controller ->
-            for (i in 0 until controller.mediaItemCount) {
-                val uriStr = controller.getMediaItemAt(i).localConfiguration?.uri?.toString()
-                if (uriStr == song.path) {
-                    controller.removeMediaItem(i)
-                    break
+        lifecycleScope.launch {
+            try {
+                val remaining = withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).removeImportedSong(song.path)
                 }
-            }
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefs = PrefsManager(this@SongListActivity)
-            val existing = prefs.getImportedSongs() ?: emptyList()
-            val remaining = existing.filter { it.path != song.path }
-            prefs.saveImportedSongs(remaining)
-
-            withContext(Dispatchers.Main) {
+                mediaController?.let { controller ->
+                    for (i in 0 until controller.mediaItemCount) {
+                        val uriStr = controller.getMediaItemAt(i).localConfiguration?.uri?.toString()
+                        if (uriStr == song.path) {
+                            controller.removeMediaItem(i)
+                            break
+                        }
+                    }
+                }
+                if (!importMode) applyDisplayedSongs(remaining)
                 Toast.makeText(
                     this@SongListActivity,
-                    "已从本地音乐库移除：${song.title}",
+                    "已从我的音乐库移除：${song.title}",
                     Toast.LENGTH_SHORT
                 ).show()
-                loadImportedAndShow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@SongListActivity, "移除失败，请稍后重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     private fun enterImportMode() {
+        libraryLoadJob?.cancel()
+        importListJob?.cancel()
         importMode = true
         selectedPaths.clear()
         tvImport.text = "取消"
@@ -341,9 +425,11 @@ class SongListActivity : AppCompatActivity() {
         recyclerView.adapter = null
         progressBar.visibility = View.VISIBLE
         tvEmpty.visibility = View.GONE
+        tvEmpty.isClickable = false
     }
 
     private fun exitImportMode() {
+        importListJob?.cancel()
         importMode = false
         tvImport.text = "导入"
         importBar.visibility = View.GONE
@@ -356,43 +442,71 @@ class SongListActivity : AppCompatActivity() {
         if (allScannedSongs.isEmpty()) {
             recyclerView.adapter = null
             tvEmpty.text = "暂未找到可导入的本地音乐\n请确认手机里有普通 MP3 文件并允许音频权限"
+            tvEmpty.isClickable = false
             tvEmpty.visibility = View.VISIBLE
             return
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val existing = PrefsManager(this@SongListActivity).getImportedSongs() ?: emptyList()
+        importListJob?.cancel()
+        importListJob = lifecycleScope.launch {
+            val existing = try {
+                withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).getImportedSongs() ?: emptyList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (importMode) {
+                    progressBar.visibility = View.GONE
+                    recyclerView.adapter = null
+                    tvEmpty.text = "读取已导入列表失败\n请取消后重试"
+                    tvEmpty.isClickable = false
+                    tvEmpty.visibility = View.VISIBLE
+                }
+                return@launch
+            }
+            if (!importMode) return@launch
             val importedPaths = existing.map { it.path }.toSet()
 
-            withContext(Dispatchers.Main) {
-                tvEmpty.visibility = View.GONE
-                recyclerView.adapter = ImportAdapter(
-                    songs = allScannedSongs,
-                    selectedPaths = selectedPaths,
-                    alreadyImportedPaths = importedPaths
-                )
-            }
+            progressBar.visibility = View.GONE
+            tvEmpty.visibility = View.GONE
+            tvEmpty.isClickable = false
+            recyclerView.adapter = ImportAdapter(
+                songs = allScannedSongs,
+                selectedPaths = selectedPaths,
+                alreadyImportedPaths = importedPaths
+            )
         }
     }
 
     private fun confirmImport() {
+        if (isSavingImport) return
         val selectedSongs = allScannedSongs.filter { selectedPaths.contains(it.path) }
         if (selectedSongs.isEmpty()) {
             Toast.makeText(this, "请先勾选要导入的新歌曲", Toast.LENGTH_SHORT).show()
             return
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val prefs = PrefsManager(this@SongListActivity)
-            prefs.addImportedSongs(selectedSongs)
-
-            withContext(Dispatchers.Main) {
+        isSavingImport = true
+        btnImportConfirm.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    PrefsManager(applicationContext).addImportedSongs(selectedSongs)
+                }
                 Toast.makeText(
                     this@SongListActivity,
                     "已导入 ${selectedSongs.size} 首新歌曲",
                     Toast.LENGTH_SHORT
                 ).show()
                 exitImportMode()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@SongListActivity, "导入失败，请稍后重试", Toast.LENGTH_SHORT).show()
+            } finally {
+                isSavingImport = false
+                btnImportConfirm.isEnabled = true
             }
         }
     }
@@ -400,7 +514,7 @@ class SongListActivity : AppCompatActivity() {
     private fun handlePlayIconClick(clickedSong: Song) {
         val controller = mediaController
         if (controller == null) {
-            Toast.makeText(this, "播放器尚未连接，请稍后再试", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "播放器正在连接，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -413,73 +527,30 @@ class SongListActivity : AppCompatActivity() {
             val index = songList.indexOf(clickedSong)
             if (index < 0) return
 
-            val mediaItems = buildMediaItems(songList)
-            controller.setMediaItems(mediaItems, index, 0)
+            controller.setMediaItems(songList.toMediaItems(), index, 0L)
             controller.prepare()
             controller.play()
         }
     }
 
-    private fun buildMediaItems(list: List<Song>): List<MediaItem> {
-        return list.map { song ->
-            val extras = Bundle().apply {
-                putLong("song_id", song.id)
-                putLong("song_duration", song.duration)
-            }
-            MediaItem.Builder()
-                .setUri(song.path)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(song.title)
-                        .setArtist(song.artist)
-                        .setExtras(extras)
-                        .build()
-                ).build()
-        }
-    }
-
     override fun onStart() {
         super.onStart()
-        initMediaController()
+        playback.connect()
     }
 
     override fun onStop() {
         super.onStop()
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        mediaController = null
-    }
-
-    private fun initMediaController() {
-        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        controllerFuture?.addListener({
-            mediaController = controllerFuture?.get()
-            mediaController?.addListener(object : androidx.media3.common.Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updateBottomBarUI()
-                    if (isPlaying) startProgressUpdates()
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    updateBottomBarUI()
-                    updateBottomProgress()
-                }
-            })
-
-            updateBottomBarUI()
-            startProgressUpdates()
-        }, MoreExecutors.directExecutor())
+        playback.disconnect()
     }
 
     private fun startProgressUpdates() {
         progressHandler.removeCallbacks(updateBottomProgressRunnable)
         progressHandler.post(updateBottomProgressRunnable)
+    }
+
+    private fun stopProgressUpdates() {
+        progressHandler.removeCallbacks(updateBottomProgressRunnable)
     }
 
     private fun updateBottomBarUI() {
@@ -497,7 +568,11 @@ class SongListActivity : AppCompatActivity() {
         val title = currentItem?.mediaMetadata?.title?.toString() ?: "未知歌曲"
         val artist = currentItem?.mediaMetadata?.artist?.toString() ?: "未知歌手"
 
-        tvBottomTitle.text = "$title - $artist"
+        tvBottomTitle.text = if (controller.playbackState == Player.STATE_BUFFERING) {
+            "$title - 缓冲中…"
+        } else {
+            "$title - $artist"
+        }
         btnBottomPlayPause.setImageResource(
             if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )

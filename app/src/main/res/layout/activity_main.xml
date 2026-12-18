@@ -70,7 +70,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="本地音乐库"
+                    android:text="我的音乐库"
                     android:textColor="#222222"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -79,7 +79,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="扫描并播放手机里的本地歌曲"
+                    android:text="导入本地歌曲，收藏在线试听"
                     android:textColor="#888888"
                     android:textSize="13sp" />
             </LinearLayout>

@@ -64,7 +64,7 @@ class SleepTimerActivity : AppCompatActivity() {
 
     private fun sendTimerToService(millis: Long) {
         val intent = Intent(this, PlaybackService::class.java).apply {
-            action = "ACTION_START_SLEEP_TIMER"
+            action = PlaybackService.ACTION_START_SLEEP_TIMER
             putExtra("EXTRA_MILLIS", millis)
         }
         startService(intent)
@@ -72,7 +72,7 @@ class SleepTimerActivity : AppCompatActivity() {
 
     private fun cancelTimer() {
         val intent = Intent(this, PlaybackService::class.java).apply {
-            action = "ACTION_CANCEL_SLEEP_TIMER"
+            action = PlaybackService.ACTION_CANCEL_SLEEP_TIMER
         }
         startService(intent)
 

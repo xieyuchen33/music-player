@@ -3,43 +3,82 @@ package com.example.musicplayer
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.widget.RemoteViews
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MusicWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        for (appWidgetId in appWidgetIds) {
-            updateAppWidget(context, appWidgetManager, appWidgetId, false, "点击控制音乐")
-        }
-    }
+        if (appWidgetIds.isEmpty()) return
+        val pendingResult = goAsync()
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == "ACTION_TOGGLE_PLAY" ||
-            intent.action == "ACTION_PREV" ||
-            intent.action == "ACTION_NEXT"
-        ) {
-            val serviceIntent = Intent(context, PlaybackService::class.java).apply {
-                action = intent.action
+        // 系统刷新/重新添加小组件时，从主 App 的持久化快照恢复真实状态，而不是固定显示占位文案。
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            var snapshot: PlaybackSnapshot? = null
+            try {
+                snapshot = PrefsManager(context.applicationContext).getPlaybackState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "读取小组件播放快照失败", e)
             }
-            context.startService(serviceIntent)
+
+            try {
+                withContext(Dispatchers.Main.immediate) {
+                    val song = snapshot?.currentSong
+                    for (appWidgetId in appWidgetIds) {
+                        updateAppWidget(
+                            context = context,
+                            appWidgetManager = appWidgetManager,
+                            appWidgetId = appWidgetId,
+                            isPlaying = snapshot?.isPlaying == true,
+                            songTitle = song?.title ?: "",
+                            artist = song?.artist ?: ""
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "刷新小组件失败", e)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
     companion object {
+        private const val TAG = "MusicWidgetProvider"
+
         fun updateAppWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
             isPlaying: Boolean,
-            songTitle: String
+            songTitle: String,
+            artist: String
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
-            views.setTextViewText(R.id.tvWidgetSong, songTitle.ifBlank { "点击控制音乐" })
+            val hasSong = songTitle.isNotBlank()
+            views.setTextViewText(
+                R.id.tvWidgetSong,
+                if (hasSong) songTitle else "点击打开音乐播放器"
+            )
+            views.setTextViewText(
+                R.id.tvWidgetArtist,
+                when {
+                    !hasSong -> "还没有可继续的歌曲"
+                    artist.isBlank() -> "未知歌手"
+                    else -> artist
+                }
+            )
 
             if (isPlaying) {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_pause)
@@ -47,34 +86,34 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
             }
 
-            // 🚀 点歌名/空白区域：模拟桌面点击 App 图标
-            // 后台还在任务栈 → 恢复到之前页面；任务被划掉 → 启动 MainActivity
+            // 点歌名或空白区域：任务栈还在时回到原页面；任务不存在时启动主页。
             val openAppPendingIntent = getOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(R.id.widgetRoot, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.tvWidgetSong, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.tvWidgetArtist, openAppPendingIntent)
 
             views.setOnClickPendingIntent(
                 R.id.btnWidgetPlayPause,
-                getPendingIntent(context, "ACTION_TOGGLE_PLAY", 1)
+                getControlPendingIntent(context, PlaybackService.ACTION_TOGGLE_PLAY, 1)
             )
             views.setOnClickPendingIntent(
                 R.id.btnWidgetPrev,
-                getPendingIntent(context, "ACTION_PREV", 2)
+                getControlPendingIntent(context, PlaybackService.ACTION_PREV, 2)
             )
             views.setOnClickPendingIntent(
                 R.id.btnWidgetNext,
-                getPendingIntent(context, "ACTION_NEXT", 3)
+                getControlPendingIntent(context, PlaybackService.ACTION_NEXT, 3)
             )
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         private fun getOpenAppPendingIntent(context: Context): PendingIntent {
-            // 获取系统标准的启动 Intent（等价于点击桌面 App 图标）
+            // 获取系统标准的启动 Intent（等价于点击桌面 App 图标）。
             val intent = context.packageManager
                 .getLaunchIntentForPackage(context.packageName)
                 ?.apply {
-                    // 保留已有任务栈；如果任务不存在则启动 MainActivity
+                    // 保留已有任务栈；如果任务不存在则启动 MainActivity。
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 }
                 ?: Intent(context, MainActivity::class.java).apply {
@@ -89,11 +128,16 @@ class MusicWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun getPendingIntent(context: Context, actionStr: String, requestCode: Int): PendingIntent {
-            val intent = Intent(context, MusicWidgetProvider::class.java).apply {
+        private fun getControlPendingIntent(
+            context: Context,
+            actionStr: String,
+            requestCode: Int
+        ): PendingIntent {
+            // 用户点击小组件时通过前台服务 PendingIntent 启动，不再在 BroadcastReceiver 中直接 startService。
+            val intent = Intent(context, PlaybackService::class.java).apply {
                 action = actionStr
             }
-            return PendingIntent.getBroadcast(
+            return PendingIntent.getForegroundService(
                 context,
                 requestCode,
                 intent,

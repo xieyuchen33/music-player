@@ -10,13 +10,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class SongListViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -204,50 +209,82 @@ class SongListViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // 联网搜索保持原样
+    private var searchJob: Job? = null
+
     fun searchOnlineMusic(keyword: String) {
+        val normalized = keyword.trim()
+        if (normalized.isEmpty()) {
+            _uiState.value = UiState.Error("请输入搜索内容")
+            return
+        }
+
+        // 只让最后一次搜索更新界面，旧请求即使较晚返回也不能覆盖新结果。
+        searchJob?.cancel()
         _uiState.value = UiState.Loading
-        viewModelScope.launch(Dispatchers.IO) {
+        searchJob = viewModelScope.launch {
             try {
-                val client = OkHttpClient()
-                val encodedKeyword = java.net.URLEncoder.encode(keyword, "UTF-8")
-                val url = "https://itunes.apple.com/search?term=$encodedKeyword&entity=song&limit=15"
-
-                val request = Request.Builder().url(url).build()
-                val response = client.newCall(request).execute()
-
-                if (response.isSuccessful) {
-                    val responseData = response.body?.string()
-                    if (responseData != null) {
-                        val jsonObject = JSONObject(responseData)
-                        val resultsArray = jsonObject.getJSONArray("results")
-                        val onlineSongs = mutableListOf<Song>()
-
-                        for (i in 0 until resultsArray.length()) {
-                            val songObj = resultsArray.getJSONObject(i)
-                            onlineSongs.add(
-                                Song(
-                                    id = 0,
-                                    title = songObj.getString("trackName"),
-                                    artist = songObj.getString("artistName"),
-                                    path = songObj.getString("previewUrl"),
-                                    duration = 30000
-                                )
-                            )
-                        }
-
-                        if (onlineSongs.isEmpty()) {
-                            _uiState.postValue(UiState.Error("未搜索到相关歌曲"))
-                        } else {
-                            _uiState.postValue(UiState.Success(onlineSongs))
-                        }
-                    }
+                val onlineSongs = withContext(Dispatchers.IO) { fetchOnlineMusic(normalized) }
+                _uiState.value = if (onlineSongs.isEmpty()) {
+                    UiState.Error("未搜索到相关歌曲，请换个关键词试试")
                 } else {
-                    _uiState.postValue(UiState.Error("网络请求失败: ${response.code}"))
+                    UiState.Success(onlineSongs)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OnlineSearchException) {
+                _uiState.value = UiState.Error(e.message ?: "音乐服务暂时不可用，请稍后重试")
+            } catch (e: IOException) {
+                _uiState.value = UiState.Error("网络连接异常，请检查网络后重试")
             } catch (e: Exception) {
-                _uiState.postValue(UiState.Error("网络连接异常"))
+                _uiState.value = UiState.Error("音乐服务返回异常，请稍后重试")
             }
+        }
+    }
+
+    private fun fetchOnlineMusic(keyword: String): List<Song> {
+        val encodedKeyword = java.net.URLEncoder.encode(keyword, "UTF-8")
+        val url = "https://itunes.apple.com/search?term=$encodedKeyword&entity=song&limit=15"
+        val request = Request.Builder().url(url).build()
+
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw OnlineSearchException("音乐服务暂时不可用（${response.code}），请稍后重试")
+            }
+            val responseData = response.body?.string()
+                ?: throw OnlineSearchException("音乐服务返回异常，请稍后重试")
+            val jsonObject = JSONObject(responseData)
+            val resultsArray = jsonObject.optJSONArray("results") ?: return emptyList()
+            val onlineSongs = mutableListOf<Song>()
+
+            for (i in 0 until resultsArray.length()) {
+                val songObj = resultsArray.optJSONObject(i) ?: continue
+                val previewUrl = songObj.optString("previewUrl")
+                if (previewUrl.isBlank()) continue
+                val title = songObj.optString("trackName").ifBlank { "未知歌曲" }
+                val artist = songObj.optString("artistName").ifBlank { "未知歌手" }
+                onlineSongs.add(
+                    Song(
+                        id = 0L,
+                        title = title,
+                        artist = artist,
+                        path = previewUrl,
+                        // iTunes 返回的是约 30 秒的试听片段，不是完整歌曲。
+                        duration = 30_000L
+                    )
+                )
+            }
+            return onlineSongs
+        }
+    }
+
+    private class OnlineSearchException(message: String) : Exception(message)
+
+    companion object {
+        private val httpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
         }
     }
 }

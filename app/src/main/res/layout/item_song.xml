@@ -86,7 +86,7 @@
         android:layout_height="30dp"
         android:layout_marginStart="8dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="添加到本地音乐库"
+        android:contentDescription="添加到我的音乐库"
         android:padding="4dp"
         android:src="@android:drawable/ic_input_add"
         android:visibility="gone"
