@@ -57,6 +57,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".RecommendationActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".QueueActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

@@ -84,6 +84,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SearchActivity::class.java))
         }
 
+        findViewById<View>(R.id.btnRandomRecommendation).setOnClickListener {
+            startActivity(Intent(this, RecommendationActivity::class.java))
+        }
+
         findViewById<ImageButton>(R.id.btnOpenTimer).setOnClickListener {
             startActivity(Intent(this, SleepTimerActivity::class.java))
         }
