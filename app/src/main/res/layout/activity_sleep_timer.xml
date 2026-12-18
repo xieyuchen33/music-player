@@ -4,145 +4,211 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F2F4F7"
+    android:background="@drawable/bg_screen"
     tools:context=".SleepTimerActivity">
 
     <LinearLayout
         android:id="@+id/timerHeader"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="56dp"
-        android:background="#FFFFFF"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageButton
             android:id="@+id/btnBack"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="8dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_icon_button"
             android:contentDescription="返回"
-            android:elevation="4dp"
-            android:src="@android:drawable/ic_menu_revert"
-            app:tint="#333333" />
+            android:padding="12dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="@color/text_primary" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:gravity="center"
+            android:fontFamily="sans-serif-black"
             android:text="睡眠定时"
-            android:textColor="#222222"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-
-        <Space
-            android:layout_width="48dp"
-            android:layout_height="48dp" />
+            android:textColor="@color/text_primary"
+            android:textSize="24sp" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/timerCard"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginTop="40dp"
-        android:background="@drawable/bg_card"
-        android:elevation="2dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:padding="24dp"
+    <ScrollView
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/timerHeader">
-
-        <TextView
-            android:id="@+id/tvTimerStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="未设置定时"
-            android:textColor="#222222"
-            android:textSize="26sp"
-            android:textStyle="bold" />
+        app:layout_constraintTop_toBottomOf="@+id/timerHeader">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingBottom="24dp">
 
-            <EditText
-                android:id="@+id/etHour"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_search_input"
+            <LinearLayout
+                android:id="@+id/timerHero"
+                android:layout_width="match_parent"
+                android:layout_height="190dp"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_hero_card"
+                android:elevation="6dp"
                 android:gravity="center"
-                android:hint="时"
-                android:inputType="number"
-                android:maxLength="2"
-                android:textSize="16sp" />
+                android:orientation="vertical"
+                android:padding="24dp">
 
-            <TextView
-                android:layout_width="wrap_content"
+                <ImageView
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_icon_glass"
+                    android:importantForAccessibility="no"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_alarm"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:letterSpacing="0.06"
+                    android:text="本次睡眠倒计时"
+                    android:textColor="#E6DFFF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvTimerStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="未设置定时"
+                    android:textColor="@color/white"
+                    android:textSize="27sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/timerCard"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="4dp"
-                android:text=":"
-                android:textColor="#666666"
-                android:textSize="18sp" />
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_card"
+                android:elevation="2dp"
+                android:orientation="vertical"
+                android:padding="22dp">
 
-            <EditText
-                android:id="@+id/etMinute"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_search_input"
-                android:gravity="center"
-                android:hint="分"
-                android:inputType="number"
-                android:maxLength="2"
-                android:textSize="16sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="设置本次时长"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="4dp"
-                android:text=":"
-                android:textColor="#666666"
-                android:textSize="18sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etSecond"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_search_input"
-                android:gravity="center"
-                android:hint="秒"
-                android:inputType="number"
-                android:maxLength="2"
-                android:textSize="16sp" />
+                    <EditText
+                        android:id="@+id/etHour"
+                        android:layout_width="0dp"
+                        android:layout_height="52dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_input"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:hint="时"
+                        android:inputType="number"
+                        android:maxLength="2"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_tertiary"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="4dp"
+                        android:text=":"
+                        android:textColor="@color/text_tertiary"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etMinute"
+                        android:layout_width="0dp"
+                        android:layout_height="52dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_input"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:hint="分"
+                        android:inputType="number"
+                        android:maxLength="2"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_tertiary"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="4dp"
+                        android:text=":"
+                        android:textColor="@color/text_tertiary"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSecond"
+                        android:layout_width="0dp"
+                        android:layout_height="52dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_input"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:hint="秒"
+                        android:inputType="number"
+                        android:maxLength="2"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_tertiary"
+                        android:textSize="18sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnStartTimer"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="20dp"
+                    android:backgroundTint="@color/brand_primary"
+                    android:text="开始倒计时"
+                    android:textColor="@color/white"
+                    android:textSize="15sp" />
+
+                <Button
+                    android:id="@+id/btnCancelTimer"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
+                    android:backgroundTint="@color/surface_soft"
+                    android:text="取消定时"
+                    android:textColor="@color/brand_primary_dark"
+                    android:textSize="14sp" />
+            </LinearLayout>
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btnStartTimer"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="16dp"
-            android:backgroundTint="#673AB7"
-            android:text="开始倒计时"
-            android:textColor="#FFFFFF" />
-
-        <Button
-            android:id="@+id/btnCancelTimer"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#9E9E9E"
-            android:text="取消定时"
-            android:textColor="#FFFFFF" />
-    </LinearLayout>
+    </ScrollView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

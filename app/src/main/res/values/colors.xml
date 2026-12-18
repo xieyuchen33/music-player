@@ -2,4 +2,25 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- 统一视觉色板：雾白底、鸢尾紫主色、柔和薰衣草容器色 -->
+    <color name="brand_primary">#FF5B46D9</color>
+    <color name="brand_primary_dark">#FF3D2DA8</color>
+    <color name="brand_primary_light">#FF8B75F5</color>
+    <color name="brand_gradient_start">#FF5642D9</color>
+    <color name="brand_gradient_end">#FF8D74F4</color>
+    <color name="brand_on_container">#FF281B6B</color>
+    <color name="brand_soft">#FFEEE9FF</color>
+    <color name="brand_soft_strong">#FFDDD4FF</color>
+    <color name="screen_top">#FFFCFBFF</color>
+    <color name="screen_bottom">#FFF1F2FB</color>
+    <color name="surface">#FFFFFFFF</color>
+    <color name="surface_soft">#FFF4F1FC</color>
+    <color name="text_primary">#FF201C2D</color>
+    <color name="text_secondary">#FF706A86</color>
+    <color name="text_tertiary">#FF9B96AC</color>
+    <color name="outline_soft">#FFE8E3F3</color>
+    <color name="divider_soft">#FFE0DAEE</color>
+    <color name="danger">#FFE05667</color>
+    <color name="danger_soft">#FFFFF0F2</color>
 </resources>

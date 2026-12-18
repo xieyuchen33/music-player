@@ -1,12 +1,21 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.Musicplayer" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+    <!-- 统一采用浅色雾面主题，避免 DayNight 与现有浅色布局混用产生不一致。 -->
+    <style name="Base.Theme.Musicplayer" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/brand_soft</item>
+        <item name="colorOnPrimaryContainer">@color/brand_on_container</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="android:colorAccent">@color/brand_primary</item>
+        <item name="android:windowBackground">@drawable/bg_screen</item>
+        <item name="android:statusBarColor">@color/screen_top</item>
+        <!-- API 26 使用深色导航栏保证白色系统图标可见；API 27+ 在 values-v27 覆盖为浅色。 -->
+        <item name="android:navigationBarColor">@color/text_primary</item>
+        <item name="android:windowLightStatusBar">true</item>
         <!-- 全局禁用点击音效 -->
         <item name="android:soundEffectsEnabled">false</item>
     </style>
 
-    <style name="Theme.Musicplayer" parent="Base.Theme.Musicplayer">
-    </style>
+    <style name="Theme.Musicplayer" parent="Base.Theme.Musicplayer" />
 </resources>

@@ -217,7 +217,7 @@ class SearchActivity : AppCompatActivity() {
                 val chip = TextView(this@SearchActivity).apply {
                     text = keyword
                     textSize = 13f
-                    setTextColor(android.graphics.Color.parseColor("#673AB7"))
+                    setTextColor(getColor(R.color.brand_primary))
                     setBackgroundResource(R.drawable.bg_mode_pill)
                     setPadding(28, 14, 28, 14)
                     gravity = Gravity.CENTER
@@ -370,7 +370,7 @@ class SearchActivity : AppCompatActivity() {
         val controller = mediaController
         if (controller == null || controller.mediaItemCount == 0) {
             tvBottomTitle.text = "未在播放"
-            btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            btnBottomPlayPause.setImageResource(R.drawable.ic_play_arrow)
             pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
             refreshAdapterPlaybackState(null, false)
@@ -387,7 +387,7 @@ class SearchActivity : AppCompatActivity() {
             "$title - $artist"
         }
         btnBottomPlayPause.setImageResource(
-            if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (controller.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow
         )
         updateBottomProgress()
         refreshAdapterPlaybackState(

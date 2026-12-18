@@ -81,9 +81,9 @@ class MusicWidgetProvider : AppWidgetProvider() {
             )
 
             if (isPlaying) {
-                views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_pause)
+                views.setImageViewResource(R.id.btnWidgetPlayPause, R.drawable.ic_pause)
             } else {
-                views.setImageViewResource(R.id.btnWidgetPlayPause, android.R.drawable.ic_media_play)
+                views.setImageViewResource(R.id.btnWidgetPlayPause, R.drawable.ic_play_arrow)
             }
 
             // 点歌名或空白区域：任务栈还在时回到原页面；任务不存在时启动主页。

@@ -4,16 +4,19 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F2F4F7"
+    android:background="@drawable/bg_screen"
     tools:context=".SearchActivity">
 
     <LinearLayout
         android:id="@+id/searchHeader"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:elevation="2dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
         android:orientation="vertical"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
         <LinearLayout
@@ -24,66 +27,64 @@
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_menu_revert"
-                app:tint="#333333" />
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:background="@drawable/bg_icon_button"
+                android:contentDescription="返回"
+                android:padding="12dp"
+                android:src="@drawable/ic_arrow_back"
+                app:tint="@color/text_primary" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
-                android:gravity="center"
+                android:fontFamily="sans-serif-black"
                 android:text="在线搜索"
-                android:textColor="#222222"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <Space
-                android:layout_width="48dp"
-                android:layout_height="48dp" />
+                android:textColor="@color/text_primary"
+                android:textSize="24sp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="10dp">
+            android:orientation="horizontal">
 
             <EditText
                 android:id="@+id/etSearch"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="50dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_search_input"
                 android:hint="输入歌名或歌手，在线搜索..."
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:maxLines="1"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="16dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_tertiary"
                 android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnSearch"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
-                android:backgroundTint="#673AB7"
+                android:layout_width="82dp"
+                android:layout_height="50dp"
+                android:layout_marginStart="10dp"
+                android:backgroundTint="@color/brand_primary"
                 android:text="搜索"
-                android:textColor="#FFFFFF" />
+                android:textColor="@color/white"
+                android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- 🚀 搜索历史 -->
         <HorizontalScrollView
             android:id="@+id/scrollHistory"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="8dp"
+            android:layout_marginTop="10dp"
+            android:clipToPadding="false"
             android:scrollbars="none"
             android:visibility="gone">
 
@@ -91,24 +92,30 @@
                 android:id="@+id/llHistory"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal" />
+                android:orientation="horizontal"
+                android:paddingHorizontal="2dp"
+                android:paddingBottom="4dp" />
         </HorizontalScrollView>
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginTop="4dp"
         android:clipToPadding="false"
-        android:paddingTop="6dp"
-        android:paddingBottom="88dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/searchHeader" />
+        android:paddingTop="4dp"
+        android:paddingBottom="16dp"
+        app:layout_constraintBottom_toTopOf="@+id/bottomBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/searchHeader" />
 
     <ProgressBar
         android:id="@+id/progressBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:indeterminateTint="@color/brand_primary"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -117,45 +124,56 @@
 
     <TextView
         android:id="@+id/tvEmpty"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="36dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:lineSpacingExtra="6dp"
         android:text="输入歌名或歌手开始搜索&#10;搜索结果为约 30 秒在线试听"
-        android:textColor="#999999"
-        android:textSize="16sp"
-        app:layout_constraintBottom_toBottomOf="parent"
+        android:textColor="@color/text_secondary"
+        android:textSize="15sp"
+        app:layout_constraintBottom_toTopOf="@+id/bottomBar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toBottomOf="@+id/searchHeader" />
 
-    <!-- 底部 MiniPlayer -->
+    <!-- 底部迷你播放器 -->
     <LinearLayout
         android:id="@+id/bottomBar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:elevation="8dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_mini_player"
+        android:clipToOutline="true"
+        android:elevation="12dp"
         android:orientation="vertical"
-        app:layout_constraintBottom_toBottomOf="parent">
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
 
         <SeekBar
             android:id="@+id/pbBottomProgress"
             android:layout_width="match_parent"
-            android:layout_height="20dp"
+            android:layout_height="22dp"
             android:background="@null"
             android:max="100"
-            android:paddingVertical="0dp"
+            android:paddingHorizontal="14dp"
             android:progress="0"
-            android:progressBackgroundTint="#E0E0E0"
-            android:progressTint="#673AB7"
+            android:progressBackgroundTint="@color/divider_soft"
+            android:progressTint="@color/brand_primary"
             android:splitTrack="false"
-            android:thumbTint="#673AB7" />
+            android:thumbTint="@color/brand_primary" />
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="58dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="10dp">
 
             <TextView
                 android:id="@+id/tvBottomTitle"
@@ -163,42 +181,51 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:text="未在播放"
-                android:textColor="#222222"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <ImageView
                 android:id="@+id/btnBottomPrev"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_previous"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="上一首"
+                android:padding="6dp"
+                android:src="@drawable/ic_skip_previous"
+                app:tint="@color/text_secondary" />
 
             <ImageView
                 android:id="@+id/btnBottomPlayPause"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_play"
-                app:tint="#673AB7" />
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="6dp"
+                android:background="@drawable/bg_mini_play_button"
+                android:contentDescription="播放或暂停"
+                android:padding="8dp"
+                android:src="@drawable/ic_play_arrow"
+                app:tint="@color/white" />
 
             <ImageView
                 android:id="@+id/btnBottomNext"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_next"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:contentDescription="下一首"
+                android:padding="6dp"
+                android:src="@drawable/ic_skip_next"
+                app:tint="@color/text_secondary" />
 
             <ImageView
                 android:id="@+id/btnOpenQueue"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:src="@android:drawable/ic_menu_sort_by_size"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="播放队列"
+                android:padding="6dp"
+                android:src="@drawable/ic_queue_music"
+                app:tint="@color/text_secondary" />
         </LinearLayout>
     </LinearLayout>
 

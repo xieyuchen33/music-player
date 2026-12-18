@@ -180,7 +180,7 @@ class MainActivity : AppCompatActivity() {
         val controller = mediaController
         if (controller == null || controller.mediaItemCount == 0) {
             tvBottomTitle.text = "未在播放"
-            btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            btnBottomPlayPause.setImageResource(R.drawable.ic_play_arrow)
             pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
             return
@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
             "$title - $artist"
         }
         btnBottomPlayPause.setImageResource(
-            if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (controller.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow
         )
         updateBottomProgress()
     }

@@ -161,6 +161,10 @@ class PlayerDetailActivity : AppCompatActivity() {
             startActivity(Intent(this, QueueActivity::class.java))
         }
 
+        findViewById<ImageButton>(R.id.btnDetailBack).setOnClickListener {
+            finish()
+        }
+
         tvLyrics.setOnClickListener {
             if (currentTitle.isNotEmpty()) {
                 loadLyrics(currentTitle, currentArtist, currentPath)
@@ -256,8 +260,8 @@ class PlayerDetailActivity : AppCompatActivity() {
         tvTitle.text = title
         tvArtist.text = artist
         btnPlayPause.setImageResource(
-            if (controller.isPlaying) android.R.drawable.ic_media_pause
-            else android.R.drawable.ic_media_play
+            if (controller.isPlaying) R.drawable.ic_pause
+            else R.drawable.ic_play_arrow
         )
 
         if (title != currentTitle || artist != currentArtist || path != currentPath) {

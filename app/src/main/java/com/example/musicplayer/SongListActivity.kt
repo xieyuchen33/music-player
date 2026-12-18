@@ -557,7 +557,7 @@ class SongListActivity : AppCompatActivity() {
         val controller = mediaController
         if (controller == null || controller.mediaItemCount == 0) {
             tvBottomTitle.text = "未在播放"
-            btnBottomPlayPause.setImageResource(android.R.drawable.ic_media_play)
+            btnBottomPlayPause.setImageResource(R.drawable.ic_play_arrow)
             pbBottomProgress.max = 100
             pbBottomProgress.progress = 0
             refreshAdapterPlaybackState(null, false)
@@ -574,7 +574,7 @@ class SongListActivity : AppCompatActivity() {
             "$title - $artist"
         }
         btnBottomPlayPause.setImageResource(
-            if (controller.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (controller.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow
         )
         updateBottomProgress()
         refreshAdapterPlaybackState(
@@ -653,16 +653,16 @@ class SongAdapter(
         val isCurrent = !currentPlayingPath.isNullOrEmpty() && currentPlayingPath == song.path
         if (isCurrent) {
             holder.itemView.setBackgroundResource(R.drawable.bg_card_active)
-            holder.title.setTextColor(android.graphics.Color.parseColor("#673AB7"))
+            holder.title.setTextColor(holder.itemView.context.getColor(R.color.brand_primary))
         } else {
             holder.itemView.setBackgroundResource(R.drawable.bg_card)
-            holder.title.setTextColor(android.graphics.Color.parseColor("#222222"))
+            holder.title.setTextColor(holder.itemView.context.getColor(R.color.text_primary))
         }
 
         if (isCurrent && isPlaying) {
-            holder.playIcon.setImageResource(android.R.drawable.ic_media_pause)
+            holder.playIcon.setImageResource(R.drawable.ic_pause)
         } else {
-            holder.playIcon.setImageResource(android.R.drawable.ic_media_play)
+            holder.playIcon.setImageResource(R.drawable.ic_play_arrow)
         }
 
         holder.playIcon.setOnClickListener { onPlayIconClick(song) }
@@ -736,11 +736,11 @@ class ImportAdapter(
         if (alreadyImported) {
             holder.cbSelect.isChecked = true
             holder.cbSelect.isEnabled = false
-            holder.title.setTextColor(android.graphics.Color.parseColor("#999999"))
+            holder.title.setTextColor(holder.itemView.context.getColor(R.color.text_tertiary))
         } else {
             holder.cbSelect.isEnabled = true
             holder.cbSelect.isChecked = selectedPaths.contains(song.path)
-            holder.title.setTextColor(android.graphics.Color.parseColor("#222222"))
+            holder.title.setTextColor(holder.itemView.context.getColor(R.color.text_primary))
             holder.cbSelect.setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked) selectedPaths.add(song.path) else selectedPaths.remove(song.path)
             }

@@ -4,86 +4,88 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F2F4F7"
+    android:background="@drawable/bg_screen"
     tools:context=".SongListActivity">
 
-    <TextView
-        android:id="@+id/tvTitle"
+    <LinearLayout
+        android:id="@+id/libraryHeader"
         android:layout_width="0dp"
         android:layout_height="56dp"
-        android:layout_marginHorizontal="4dp"
-        android:background="#FFFFFF"
-        android:gravity="center"
-        android:text="我的音乐库"
-        android:textColor="#222222"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        app:layout_constraintEnd_toStartOf="@+id/btnOpenTimer"
-        app:layout_constraintStart_toEndOf="@+id/btnBack"
-        app:layout_constraintTop_toTopOf="parent" />
-
-    <!-- 左上角返回 -->
-    <ImageButton
-        android:id="@+id/btnBack"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="8dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="返回"
-        android:elevation="4dp"
-        android:src="@android:drawable/ic_menu_revert"
-        app:layout_constraintBottom_toBottomOf="@+id/tvTitle"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="@+id/tvTitle"
-        app:tint="#333333" />
-
-    <!-- 右上角：导入（放在原刷新位置） -->
-    <TextView
-        android:id="@+id/tvImport"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_marginEnd="8dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:elevation="4dp"
-        android:gravity="center"
-        android:paddingHorizontal="10dp"
-        android:text="导入"
-        android:textColor="#673AB7"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        app:layout_constraintBottom_toBottomOf="@+id/tvTitle"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="@+id/tvTitle" />
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
-    <!-- 右上角：定时 -->
-    <ImageButton
-        android:id="@+id/btnOpenTimer"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginEnd="4dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="睡眠定时"
-        android:elevation="4dp"
-        android:src="@android:drawable/ic_lock_idle_alarm"
-        app:layout_constraintBottom_toBottomOf="@+id/tvTitle"
-        app:layout_constraintEnd_toStartOf="@+id/tvImport"
-        app:layout_constraintTop_toTopOf="@+id/tvTitle"
-        app:tint="#333333" />
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="返回"
+            android:padding="12dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="@color/text_primary" />
+
+        <TextView
+            android:id="@+id/tvTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-black"
+            android:text="我的音乐库"
+            android:textColor="@color/text_primary"
+            android:textSize="24sp" />
+
+        <ImageButton
+            android:id="@+id/btnOpenTimer"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="睡眠定时"
+            android:padding="12dp"
+            android:src="@drawable/ic_alarm"
+            app:tint="@color/brand_primary" />
+
+        <TextView
+            android:id="@+id/tvImport"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_mode_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:minWidth="64dp"
+            android:paddingHorizontal="16dp"
+            android:text="导入"
+            android:textColor="@color/brand_primary_dark"
+            android:textSize="14sp" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginTop="6dp"
         android:clipToPadding="false"
-        android:paddingTop="6dp"
-        android:paddingBottom="140dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tvTitle" />
+        android:paddingTop="4dp"
+        android:paddingBottom="16dp"
+        app:layout_constraintBottom_toTopOf="@+id/bottomBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/libraryHeader" />
 
     <ProgressBar
         android:id="@+id/progressBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:indeterminateTint="@color/brand_primary"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -92,79 +94,96 @@
 
     <TextView
         android:id="@+id/tvEmpty"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="36dp"
         android:gravity="center"
+        android:lineSpacingExtra="4dp"
         android:text="我的音乐库为空"
-        android:textColor="#999999"
-        android:textSize="16sp"
+        android:textColor="@color/text_secondary"
+        android:textSize="15sp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- 导入模式确认栏 -->
+    <!-- 导入模式操作栏 -->
     <LinearLayout
         android:id="@+id/importBar"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:background="#FFFFFF"
-        android:elevation="6dp"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_import_bar"
+        android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
+        android:padding="8dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@+id/bottomBar">
+        app:layout_constraintBottom_toTopOf="@+id/bottomBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
 
         <Button
             android:id="@+id/btnImportCancel"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:backgroundTint="#9E9E9E"
+            android:backgroundTint="@color/surface_soft"
             android:text="取消"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/brand_primary_dark"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btnImportConfirm"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="12dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:backgroundTint="#673AB7"
+            android:backgroundTint="@color/brand_primary"
             android:text="导入选中歌曲"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/white"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/bottomBar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:elevation="8dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_mini_player"
+        android:clipToOutline="true"
+        android:elevation="12dp"
         android:orientation="vertical"
-        app:layout_constraintBottom_toBottomOf="parent">
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
 
         <SeekBar
             android:id="@+id/pbBottomProgress"
             android:layout_width="match_parent"
-            android:layout_height="20dp"
+            android:layout_height="22dp"
             android:background="@null"
             android:max="100"
-            android:paddingVertical="0dp"
+            android:paddingHorizontal="14dp"
             android:progress="0"
-            android:progressBackgroundTint="#E0E0E0"
-            android:progressTint="#673AB7"
+            android:progressBackgroundTint="@color/divider_soft"
+            android:progressTint="@color/brand_primary"
             android:splitTrack="false"
-            android:thumbTint="#673AB7" />
+            android:thumbTint="@color/brand_primary" />
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="58dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="10dp">
 
             <TextView
                 android:id="@+id/tvBottomTitle"
@@ -172,42 +191,51 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
                 android:text="未在播放"
-                android:textColor="#222222"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <ImageView
                 android:id="@+id/btnBottomPrev"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_previous"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="上一首"
+                android:padding="6dp"
+                android:src="@drawable/ic_skip_previous"
+                app:tint="@color/text_secondary" />
 
             <ImageView
                 android:id="@+id/btnBottomPlayPause"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_play"
-                app:tint="#673AB7" />
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="6dp"
+                android:background="@drawable/bg_mini_play_button"
+                android:contentDescription="播放或暂停"
+                android:padding="8dp"
+                android:src="@drawable/ic_play_arrow"
+                app:tint="@color/white" />
 
             <ImageView
                 android:id="@+id/btnBottomNext"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="10dp"
-                android:src="@android:drawable/ic_media_next"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:contentDescription="下一首"
+                android:padding="6dp"
+                android:src="@drawable/ic_skip_next"
+                app:tint="@color/text_secondary" />
 
             <ImageView
                 android:id="@+id/btnOpenQueue"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:src="@android:drawable/ic_menu_sort_by_size"
-                app:tint="#333333" />
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="播放队列"
+                android:padding="6dp"
+                android:src="@drawable/ic_queue_music"
+                app:tint="@color/text_secondary" />
         </LinearLayout>
     </LinearLayout>
 
