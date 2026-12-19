@@ -144,6 +144,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                 syncFromController(controller)
                 updatePlayModeUI(controller)
                 updatePlaybackStatus(controller)
+                updateProgressRunnable.run()
                 if (controller.isPlaying) startProgressUpdates() else stopProgressUpdates()
             },
             onStateChanged = {
@@ -151,6 +152,7 @@ class PlayerDetailActivity : AppCompatActivity() {
                     syncFromController(controller)
                     updatePlayModeUI(controller)
                     updatePlaybackStatus(controller)
+                    updateProgressRunnable.run()
                     if (controller.isPlaying) startProgressUpdates() else stopProgressUpdates()
                 }
             },
@@ -216,17 +218,11 @@ class PlayerDetailActivity : AppCompatActivity() {
         }
 
         btnPrevious.setOnClickListener {
-            val controller = playback.controller ?: return@setOnClickListener
-            if (controller.hasPreviousMediaItem()) {
-                controller.seekToPreviousMediaItem()
-            }
+            playback.controller?.skipToPreviousOrRestart()
         }
 
         btnNext.setOnClickListener {
-            val controller = playback.controller ?: return@setOnClickListener
-            if (controller.hasNextMediaItem()) {
-                controller.seekToNextMediaItem()
-            }
+            playback.controller?.skipToNextOrRestart()
         }
     }
 

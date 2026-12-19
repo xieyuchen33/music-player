@@ -178,11 +178,11 @@ class SongListActivity : AppCompatActivity() {
         }
 
         findViewById<ImageView>(R.id.btnBottomNext).setOnClickListener {
-            if (mediaController?.hasNextMediaItem() == true) mediaController?.seekToNextMediaItem()
+            mediaController?.skipToNextOrRestart()
         }
 
         findViewById<ImageView>(R.id.btnBottomPrev).setOnClickListener {
-            if (mediaController?.hasPreviousMediaItem() == true) mediaController?.seekToPreviousMediaItem()
+            mediaController?.skipToPreviousOrRestart()
         }
 
         findViewById<ImageView>(R.id.btnOpenQueue).setOnClickListener {

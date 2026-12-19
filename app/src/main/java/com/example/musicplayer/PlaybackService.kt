@@ -68,7 +68,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this).build()
+        val player: Player = RepeatOneRestartPlayer(ExoPlayer.Builder(this).build())
 
         // 默认列表循环：按列表顺序播放，播完最后一首回到第一首。
         player.repeatMode = Player.REPEAT_MODE_ALL
@@ -273,13 +273,9 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            ACTION_PREV -> if (player.mediaItemCount > 0 && player.hasPreviousMediaItem()) {
-                player.seekToPreviousMediaItem()
-            }
+            ACTION_PREV -> player.skipToPreviousOrRestart()
 
-            ACTION_NEXT -> if (player.mediaItemCount > 0 && player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-            }
+            ACTION_NEXT -> player.skipToNextOrRestart()
         }
 
         if (widgetPlaceholderActive) {
