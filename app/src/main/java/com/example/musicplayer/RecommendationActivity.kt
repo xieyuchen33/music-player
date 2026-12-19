@@ -14,10 +14,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecommendationActivity : AppCompatActivity() {
 
@@ -265,11 +270,40 @@ class RecommendationActivity : AppCompatActivity() {
                                     )
                                 }
                             },
-                            onPlayIconClick = { clickedSong -> handlePlayIconClick(clickedSong) }
+                            onPlayIconClick = { clickedSong -> handlePlayIconClick(clickedSong) },
+                            onAddClick = { song, _ -> addOnlineSongToLibrary(song) }
                         )
                     }
                 }
                 updateBottomBarUI()
+            }
+        }
+    }
+
+    // 与在线搜索一致：收藏的是约 30 秒试听地址，不下载完整音频。
+    private fun addOnlineSongToLibrary(song: Song) {
+        lifecycleScope.launch {
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    val prefs = PrefsManager(applicationContext)
+                    val existing = prefs.getImportedSongs() ?: emptyList()
+                    if (existing.any { it.path == song.path }) {
+                        false
+                    } else {
+                        prefs.addImportedSongs(listOf(song))
+                        true
+                    }
+                }
+                val message = if (added) {
+                    "已添加到我的音乐库（在线试听）：${song.title}"
+                } else {
+                    "已在音乐库中"
+                }
+                Toast.makeText(this@RecommendationActivity, message, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@RecommendationActivity, "添加失败，请稍后重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
